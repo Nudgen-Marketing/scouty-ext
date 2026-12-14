@@ -21,7 +21,10 @@ export type ReaderMessage =
 export type UiAction =
   | "allow" | "whatItReads" | "connect" | "signUp" | "cancelConnect" | "openScouty" | "acceptConsent" | "cancel"
   | "capture" | "captureAgain" | "openAnalysis" | "stop" | "dismiss" | "retryNow" | "openStore"
-  | "showCapture" | "openSettings" | "closeSettings" | "disconnect" | "switchWorkspace";
+  | "showCapture" | "openSettings" | "closeSettings" | "disconnect" | "switchWorkspace"
+  // Extension coach v1 (docs/FEATURES-v0.2.md): the plan next to the profile, the quick check.
+  // copyText never leaves the renderer that drew the button.
+  | "showResults" | "showPanel" | "hidePanel" | "startPlan" | "quickCheck" | "copyText";
 
 export type UiMessage =
   | { type: "ui:getState"; tabId: number | null; settings: boolean }

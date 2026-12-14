@@ -678,3 +678,12 @@ extension follows the app's `src/lib/linkedin/protocol.ts`:
   "keep nothing" to the payload; an activity page reads at least 1); `recover` goes straight back to
   sending instead of showing "You're offline" first; the shown "about N minutes left" is kept while
   running (`noteMinutesLeft`), so the never-counts-up rule is live; notices use the controller's clock.
+
+### 31. Extension coach v1, the 0.2 features (2026-12-14)
+
+The three features the owner chose from the Apollo study: the plan next to the profile with Copy,
+why reach out now (dated signals), and the quick check before the full capture. The extension reads
+the app's own coach (its `PlanView` and `campaignFit`); no new permission, and the read-only and
+network rules are unchanged (`test/static`). Specification, the two app routes and how to try it:
+`docs/FEATURES-v0.2.md`. The app routes do not exist yet: the extension falls back to 0.1 when the
+coach route fails, and `npm run mock-api` stands in for the app locally.

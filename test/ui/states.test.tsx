@@ -21,12 +21,12 @@ const EXPECTED: [string, string | null, string | null][] = [
   ["Connecting…", null, "Cancel"],
   ["Open a lead's profile", "Open Scouty", null],
   ["Before you start", "Got it, capture", "Cancel"],
-  ["Capture this profile", "Capture", null],
-  ["Captured 3 days ago", "Open in Scouty", "Capture again"],
+  ["Capture this profile", "Capture", "Quick check first"],
+  ["Captured 3 days ago", "See results here", "Capture again"],
   ["Reading posts…", "Stop", null],
   ["Sending to Scouty…", null, null],
-  ["Done", "Open in Scouty", "Close"],
-  ["Partly done", "Open in Scouty", "Capture again"],
+  ["Done", "See results here", "Open in Scouty"],
+  ["Partly done", "See results here", "Capture again"],
   ["Sign in to this site", "Try again", null],
   ["This site wants to check it's you", "OK", null],
   ["Can't read this profile", "OK", null],
@@ -43,6 +43,9 @@ const EXPECTED: [string, string | null, string | null][] = [
   ["This capture stopped", "OK", "Capture here"],
   ["Scouty isn't responding", "Try now", null],
   ["This capture timed out", "Capture", "OK"],
+  ["Synthetic Person", "Show next to the profile", "Open in Scouty"],
+  ["Checking this profile…", null, "Cancel"],
+  ["Looks like a strong fit", "Capture", "Not now"],
 ];
 const JARGON = /token|manifest|payload|section|upload|http|status code|selector|element|capture api|api\b|!/i;
 const ERRORS = new Set(["linkedinSignIn", "verification", "unavailable", "addressChanged", "offline", "connectionEnded", "limit", "outdated", "notAvailable", "suppressed", "failed", "busy", "takenOver", "notAnswering", "expired"]);
@@ -70,11 +73,11 @@ afterEach(() => {
 const audit = async (node: Element): Promise<string[]> =>
   (await axe.run(node, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
 
-describe("the 27 screens", () => {
+describe("the 30 screens", () => {
   it("there is one sample per screen, in the plan's order", () => {
     expect(SAMPLES.map((s) => s.kind)).toEqual(UI_KINDS);
-    expect(SAMPLES).toHaveLength(27);
-    expect(SAMPLES.map((s) => viewFor(s).n)).toEqual(Array.from({ length: 27 }, (_, i) => i + 1));
+    expect(SAMPLES).toHaveLength(30);
+    expect(SAMPLES.map((s) => viewFor(s).n)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
   });
 
   describe.each(["light", "dark"] as const)("%s theme", (theme) => {
@@ -228,7 +231,8 @@ describe("the 27 screens", () => {
   it("off a profile, only capture actions are disabled: other screens are unchanged", () => {
     for (const state of SAMPLES) {
       const view = viewFor({ ...state, onProfile: false });
-      const capture = [view.primary, view.secondary].some((a) => a && (a.id === "capture" || a.id === "captureAgain"));
+      // Insights v1 adds the quick check and links (Capture again on the insights screen) to what starts a read.
+      const capture = [view.primary, view.secondary, ...view.links].some((a) => a && (a.id === "capture" || a.id === "captureAgain" || a.id === "quickCheck"));
       if (!capture) expect(view).toEqual(viewFor(state));
       else expect(view.hint).toBe(HINT);
     }
@@ -500,16 +504,16 @@ describe("in-page overlay", () => {
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Stop"]);
   });
 
-  it("when done: \"Done\", the counts line, Open in Scouty and Close, nothing else", () => {
+  it("when done: \"Done\", the counts line, See results here, Open in Scouty and Close, nothing else", () => {
     const onAction = vi.fn();
     const card = renderOverlay(viewFor(OVERLAY_SAMPLES[3]!), onAction);
     expect(card.querySelector(".title")!.textContent).toBe("Done");
     expect([...card.querySelectorAll(".message > .text")].map((p) => p.textContent)).toEqual(["Profile · 42 posts · 12 comments · 50 reactions"]);
     const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Open in Scouty", "Close"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["See results here", "Open in Scouty", "Close"]);
     expect(buttons[0]!.className).toBe("btn");
     for (const b of buttons) b.click();
-    expect(onAction.mock.calls.map((c) => c[0])).toEqual(["openAnalysis", "dismiss"]);
-    expect(card.textContent).toBe("ScoutyDoneProfile · 42 posts · 12 comments · 50 reactionsOpen in ScoutyClose");
+    expect(onAction.mock.calls.map((c) => c[0])).toEqual(["showResults", "openAnalysis", "dismiss"]);
+    expect(card.textContent).toBe("ScoutyDoneProfile · 42 posts · 12 comments · 50 reactionsSee results hereOpen in ScoutyClose");
   });
 });

@@ -6,6 +6,30 @@ import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 import { profileKeyFromSlug, slugFromPath } from "../src/profile-key.ts";
 import { ACTIVITY_SECTIONS, LIMITS, PROTOCOL_VERSION, SECTION_NAMES, validateManifest, validateSectionPayload } from "../src/protocol.ts";
+import { COACH_LIMITS } from "../src/insights-protocol.ts";
+
+// ---- Extension coach v1 (docs/FEATURES-v0.2.md): synthetic answers made from what was captured,
+// in the shapes of the app's coach (PlanView, campaignFit, and the proposed timing signals) ----
+
+const cut = (text, max) => {
+  const chars = Array.from(String(text ?? "").replace(/\s+/g, " ").trim());
+  return chars.length <= max ? chars.join("") : `${chars.slice(0, max - 1).join("")}…`;
+};
+const FIT_WORDS = ["sales", "founder", "ceo", "head", "director", "vp", "growth", "marketing", "revenue", "business development", "owner", "partner"];
+
+/** A deterministic campaignFit from the top of a profile: the words that say "decides on sales tools". */
+export function syntheticFit(profile) {
+  const text = [profile?.headline ?? "", ...(profile?.sections ?? []).map((s) => s.text)].join(" ").toLowerCase();
+  const hits = FIT_WORDS.filter((word) => text.includes(word));
+  if (!profile || (!profile.headline && !(profile.sections ?? []).length)) return { level: "unclear", reason: "", matches: [] };
+  const level = hits.length >= 3 ? "strong" : hits.length >= 1 ? "some" : "weak";
+  const reason = level === "weak" ? "Nothing on the profile points to a buying role for this offer." : cut(`Their role (${profile.headline ?? "see profile"}) matches the buyers this offer is for.`, COACH_LIMITS.short);
+  return { level, reason, matches: hits.slice(0, COACH_LIMITS.matches).map((word) => `The profile mentions “${word}”`) };
+}
+
+function firstName(name) {
+  return String(name ?? "").trim().split(/\s+/)[0] || "there";
+}
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,200}$/;
 const opaque = () => randomBytes(32).toString("base64url");
@@ -49,6 +73,12 @@ export function createStubApi(options = {}) {
     suppressed: new Set(options.suppressed ?? []),
     codes: new Map(), access: new Map(), refresh: new Map(), grants: new Map(),
     captures: new Map(), finalizedByKey: new Map(),
+    /** Extension coach v1: per profile key, its captures, and the analysis run and plan once started. */
+    coachByKey: new Map(),
+    /** How long a run reads as "analyzing" after it starts (the app's AI run). */
+    analyzingMs: options.analyzingMs ?? 0,
+    /** Analyses the workspace may still start (the app's allowance). */
+    plansLeft: options.plansLeft ?? 100,
     requests: [],
     /** Fault switches: { match: RegExp, times, kind: "503" | "500" | "502" | "504" | "drop" | "429" | "429-long" | "401" | "disabled" | "lose-answer" } */
     faults: [],
@@ -301,8 +331,131 @@ export function createStubApi(options = {}) {
       status: "finalized", completeness, captured: countsOf(capture),
       appUrl: appUrlOf(capture.profileKey),
     };
-    if (completeness !== "insufficient") state.finalizedByKey.set(capture.profileKey, { finalizedAt: state.now(), completeness, counts: capture.result.captured });
+    if (completeness !== "insufficient") {
+      state.finalizedByKey.set(capture.profileKey, { finalizedAt: state.now(), completeness, counts: capture.result.captured });
+      recordCapture(capture);
+    }
     return json(200, capture.result);
+  }
+
+  // ---- Extension coach v1 ----
+
+  function recordCapture(capture) {
+    const entry = state.coachByKey.get(capture.profileKey) ?? { capture: null, run: null, plan: null };
+    entry.capture = {
+      at: state.now(),
+      profile: capture.sections.get("profile")?.payload.profile ?? null,
+      experience: capture.sections.get("experience")?.payload.profile?.sections ?? [],
+      posts: capture.sections.get("posts")?.payload.blocks ?? [],
+      comments: capture.sections.get("comments")?.payload.blocks ?? [],
+    };
+    state.coachByKey.set(capture.profileKey, entry);
+  }
+
+  /** The time an age such as "5giờ", "3 ngày", "2 tuần", "5h", "3d" or "2w" at the start of a block stands for (30 days at most). */
+  function ageTime(text) {
+    const m = /^\s*(\d{1,2})\s*(phút|giờ|ngày|tuần|m|h|d|w)\b/iu.exec(text) ?? /^\s*(\d{1,2})\s*(phút|giờ|ngày|tuần)/iu.exec(text);
+    if (!m) return null;
+    const unit = { "phút": 60_000, m: 60_000, "giờ": 3_600_000, h: 3_600_000, "ngày": 86_400_000, d: 86_400_000, "tuần": 604_800_000, w: 604_800_000 }[m[2].toLowerCase()];
+    const ms = Number(m[1]) * unit;
+    return ms <= 30 * 86_400_000 ? new Date(state.now() - ms).toISOString() : null;
+  }
+
+  /** The analysis and plan the app would write, from the latest capture (made up, deterministic). */
+  function writePlan(profileKey, entry) {
+    const { profile, experience, posts, comments } = entry.capture;
+    const day = (iso) => (iso ? iso.slice(0, 10) : null);
+    const timing = [];
+    const exp = experience.map((s) => s.text).join(" ");
+    // "5 mos" (English page) or "5 tháng" without a year (Vietnamese page): a role started this year.
+    const months = /\b([1-9]|1[01]) mos?\b/i.exec(exp) ?? /(?<![\d.]|năm )([1-9]|1[01]) tháng(?! \d)(?!.{0,12}năm)/i.exec(exp);
+    if (months) {
+      const start = new Date(state.now());
+      start.setUTCMonth(start.getUTCMonth() - Number(months[1]));
+      timing.push({ kind: "new_role", text: "Started the current role", why: "New in a role, people review their tools", date: start.toISOString().slice(0, 7) });
+    }
+    // A block's time: from its link (urnTime), else the age LinkedIn prints before its text ("5giờ",
+    // "3 ngày", "2 tuần", "5h", "3d", "2w"), as the stub's stand-in for the app's post dates.
+    const when = (block) => block?.urnTime ?? ageTime(block?.text ?? "");
+    const post = posts.find((b) => when(b)), comment = comments.find((b) => when(b));
+    if (post) timing.push({ kind: "recent_post", text: cut(`Posted: ${post.text}`, 140), why: null, date: day(when(post)) });
+    if (comment) timing.push({ kind: "recent_comment", text: cut(`Commented: ${comment.text}`, 140), why: null, date: day(when(comment)) });
+    const name = firstName(profile?.name);
+    const topic = posts[0] ? cut(posts[0].text, 60) : null;
+    const id = () => opaque().slice(0, 16);
+    const step = (stepKey, stage, kind, title, rationale, text = null, charLimit = null, waitDays = 0) => ({ id: id(), stepKey, stage, kind, title, rationale, text, charLimit, waitDays, status: "todo" });
+    const steps = [
+      step("view_profile", "warm_up", "view_profile", "View the profile", "They may see the visit: it opens the door."),
+      step("follow", "warm_up", "follow", "Follow them", "Their posts start showing in your feed."),
+      ...(topic ? [step(`react:${id().slice(0, 8)}`, "engage", "react", "React to their latest post", `“${topic}”`)] : []),
+      step("connect", "connect", "connect", "Send an invite with a note", "Short, about what they wrote.", cut(`Hi ${name}, I enjoyed ${topic ? "your recent post" : "your profile"}. I work on outbound for teams like yours and would like to connect.`, 200), 200, topic ? 2 : 0),
+      step("message:first", "message", "message", "Send the first message once they accept", "One question, no pitch.", cut(`Thanks for connecting, ${name}. Quick question: how does your team find new customers today?`, 600), 600, 1),
+      step("followup:1", "follow_up", "follow_up", "Follow up if there is no reply", "A short nudge after five days.", cut(`Hi ${name}, just bumping this in case it got buried.`, 400), 400, 5),
+      step("reply:next", "reply", "reply_next", "When they reply, suggest a short call", "Keep it to 15 minutes.", cut(`Glad to hear it, ${name}. Would a 15-minute call next week work?`, 600), 600, 0),
+    ];
+    const summary = profile?.headline ? cut(profile.headline, 200) : "Not much was read about this person.";
+    entry.plan = { id: entry.plan?.id ?? id(), summary, leadLanguage: "en", nextStepId: steps[0].id, steps };
+    entry.analysis = { summary, fit: syntheticFit(profile), timing: timing.filter((t) => t.date).slice(0, COACH_LIMITS.timing) };
+  }
+
+  function coachOf(profileKey) {
+    const entry = state.coachByKey.get(profileKey);
+    if (!entry) return null;
+    const inFlight = entry.run && state.now() - entry.run.startedAt < state.analyzingMs;
+    if (entry.run && !inFlight && entry.run.status !== "done") { entry.run.status = "done"; writePlan(profileKey, entry); }
+    const ready = entry.run?.status === "done";
+    const profile = entry.capture?.profile ?? null;
+    const plan = ready && entry.plan ? { ...entry.plan, nextStepId: entry.plan.steps.find((s) => s.status === "todo")?.id ?? null } : null;
+    return {
+      person: profile ? { name: profile.name ? cut(profile.name, COACH_LIMITS.name) : null, headline: profile.headline ? cut(profile.headline, COACH_LIMITS.name) : null } : null,
+      run: inFlight ? { status: "analyzing", message: null } : null,
+      analyzedAt: ready ? new Date(entry.run.startedAt + state.analyzingMs).toISOString() : null,
+      canStart: state.plansLeft > 0,
+      planWithheld: false,
+      summary: ready ? entry.analysis.summary : null,
+      fit: ready ? entry.analysis.fit : null,
+      timing: ready ? entry.analysis.timing : [],
+      plan,
+      appUrl: appUrlOf(profileKey),
+    };
+  }
+
+  function coach(bytes) {
+    const parsed = parseJson(bytes, LIMITS.maxControlBodyBytes);
+    if (parsed.fail) return parsed.fail;
+    const body = parsed.value;
+    if (!body || typeof body !== "object" || typeof body.linkedinUrl !== "string" || typeof body.start !== "boolean" || Object.keys(body).length !== 2) return error(400, "Invalid request.", "LINKEDIN_INVALID_PAYLOAD");
+    const profileKey = profileKeyOf(body.linkedinUrl);
+    if (!profileKey) return error(400, "That is not a LinkedIn profile address.", "LINKEDIN_URL_UNSUPPORTED");
+    if (state.suppressed.has(profileKey)) return error(404, "This profile is not available in Scouty.", "LINKEDIN_PROFILE_UNAVAILABLE");
+    const entry = state.coachByKey.get(profileKey);
+    if (body.start) {
+      if (!entry?.capture) return error(409, "Capture the profile first.", "LINKEDIN_NOTHING_CAPTURED");
+      // As beginAnalysis: a run starts only when none is current for this capture.
+      const current = entry.run && (entry.run.status !== "done" || entry.run.captureAt === entry.capture.at);
+      if (!current) {
+        if (state.plansLeft <= 0) return error(429, "Your workspace has used its LinkedIn analyses for the last 24 hours.", "LINKEDIN_DAILY_LIMIT");
+        state.plansLeft -= 1;
+        entry.run = { status: "analyzing", startedAt: state.now(), captureAt: entry.capture.at };
+      }
+      const view = coachOf(profileKey);
+      return json(view.run ? 202 : 200, { coach: view });
+    }
+    return json(200, { coach: coachOf(profileKey) });
+  }
+
+  function quickCheck(bytes) {
+    const parsed = parseJson(bytes, LIMITS.maxControlBodyBytes);
+    if (parsed.fail) return parsed.fail;
+    const body = parsed.value;
+    const keys = ["linkedinUrl", "profile", "selectorsVersion", "browser"];
+    if (!body || typeof body !== "object" || Object.keys(body).length !== keys.length || !keys.every((k) => k in body)) return error(400, "Invalid request.", "LINKEDIN_INVALID_PAYLOAD");
+    const profileKey = profileKeyOf(body.linkedinUrl);
+    if (!profileKey) return error(400, "That is not a LinkedIn profile address.", "LINKEDIN_URL_UNSUPPORTED");
+    const p = body.profile;
+    if (!p || typeof p !== "object" || !Array.isArray(p.sections) || p.sections.length > LIMITS.maxProfileSections) return error(400, "Invalid profile.", "LINKEDIN_INVALID_PAYLOAD");
+    if (state.suppressed.has(profileKey)) return error(404, "This profile is not available in Scouty.", "LINKEDIN_PROFILE_UNAVAILABLE");
+    return json(200, { fit: syntheticFit(p) });
   }
 
   function route(method, url, headers, bytes) {
@@ -322,6 +475,8 @@ export function createStubApi(options = {}) {
       return json(200, { protocol: PROTOCOL_VERSION, user: state.user, workspace: state.workspace, caps: state.caps, limits: { capturesLeftToday: state.capturesLeftToday }, serverTime: new Date(state.now()).toISOString() });
     }
     if (method === "POST" && path === "/api/linkedin/ext/captures") return createCapture(headers, bytes);
+    if (method === "POST" && path === "/api/linkedin/ext/coach") return coach(bytes);
+    if (method === "POST" && path === "/api/linkedin/ext/quick-check") return quickCheck(bytes);
     const match = /^\/api\/linkedin\/ext\/captures\/([A-Za-z0-9_-]+)(?:\/(sections|finalize)(?:\/([a-z]+))?)?$/.exec(path);
     if (!match) return error(404, "Not found.");
     const owned = ownedCapture(match[1], headers);
@@ -386,7 +541,7 @@ export function createStubApi(options = {}) {
 
   // handle() is called through this object, so a test can wrap it.
   const api = {
-    state, handle, listen,
+    state, handle, listen, coachOf,
     /** Makes every access token issued so far expired (the refresh tokens stay valid). */
     expireAccessTokens() { for (const entry of state.access.values()) entry.expiresAt = 0; },
     /** Revokes every connection, as the user would from Connected Apps. */

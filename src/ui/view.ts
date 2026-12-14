@@ -3,6 +3,7 @@
 // Every string comes from messages.json through t(); a test fails on a sentence written here.
 // Copy rule (owner feedback 2026-11-24): one short title, at most one short sentence, one clear
 // primary action, no technical words.
+import { runInFlight, signalTime, type CoachView, type Fit } from "../insights-protocol";
 import type { UiAction } from "../messages";
 import type { Counts, SectionName } from "../protocol";
 import { t } from "./i18n";
@@ -12,8 +13,29 @@ import { UI_KINDS, type SectionLine, type UiKind, type UiState } from "./state";
 export type ButtonVariant = "primary" | "outline" | "ghost" | "link";
 export type ViewAction = { id: UiAction; label: string; variant: ButtonVariant; icon: IconName | null; disabled?: boolean };
 
+/**
+ * Extension coach v1 (docs/FEATURES-v0.2.md): a titled group of lines under the message. A line may
+ * be a plan step (shown as done, skipped or next; ticking stays in the app) and carry words to copy
+ * (copied by the renderer, never sent).
+ */
+export type ViewItem = {
+  text: string;
+  /** A quieter second line: a date and why, a step's rationale. */
+  note: string | null;
+  step: { done: boolean; next: boolean } | null;
+  copy: { text: string; label: string; done: string } | null;
+};
+export type ViewSection = {
+  id: "timing" | "fit" | "plan";
+  heading: string;
+  items: ViewItem[];
+};
+
 export type View = {
-  /** 1 to 27: the row of plan 12.4 (1 to 24), 25 for "takenOver", 26 for "notAnswering", 27 for "expired". */
+  /**
+   * 1 to 30: the row of plan 12.4 (1 to 24), 25 for "takenOver", 26 for "notAnswering", 27 for
+   * "expired", 28 to 30 for extension coach v1 ("insights", "quickChecking", "quickResult").
+   */
   n: number;
   kind: UiKind;
   /** "alert" for errors (role="alert"), "status" otherwise (a polite live region). */
@@ -37,6 +59,7 @@ export type View = {
   footer: string | null;
   workspace: string | null;
   showSettings: boolean;
+  sections: ViewSection[];
 };
 
 const READING: Record<SectionName, string> = {
@@ -96,6 +119,72 @@ function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+const item = (text: string, note: string | null = null): ViewItem => ({ text, note, step: null, copy: null });
+
+/** A signal's date as the reader's locale writes it: "Dec 11, 2026", or "Oct 2026" when only the month is known. */
+export function signalDate(date: string): string {
+  const time = signalTime(date);
+  if (time === null) return date;
+  const withDay = date.length > 7;
+  return new Date(time).toLocaleDateString(undefined, { timeZone: "UTC", year: "numeric", month: "short", ...(withDay ? { day: "numeric" } : {}) });
+}
+
+const FIT_WORDS: Record<Fit["level"], string> = { strong: "fitStrong", some: "fitSome", weak: "fitWeak", unclear: "fitUnclear" };
+const FIT_TITLES: Record<Fit["level"], string> = { strong: "fitStrongTitle", some: "fitSomeTitle", weak: "fitWeakTitle", unclear: "fitUnclearTitle" };
+
+/** The level and its reason, then the points where the person meets the offer. */
+function fitSection(fit: Fit): ViewSection {
+  return { id: "fit", heading: t("sectionFit"), items: [item(t(FIT_WORDS[fit.level]), fit.reason || null), ...fit.matches.map((match) => item(match))] };
+}
+
+/** Feature 3 first (why now, every line dated), then 2 (the fit) and 1 (the plan, with Copy). */
+function coachSections(coach: CoachView): ViewSection[] {
+  const sections: ViewSection[] = [];
+  if (coach.timing.length > 0) {
+    sections.push({ id: "timing", heading: t("sectionTiming"), items: coach.timing.map((signal) => item(signal.text, [signalDate(signal.date), signal.why].filter(Boolean).join(" · "))) });
+  }
+  if (coach.fit && coach.fit.level !== "unclear") sections.push(fitSection(coach.fit));
+  const plan = coach.plan;
+  if (plan && plan.steps.length > 0) {
+    const doneCount = plan.steps.filter((step) => step.status !== "todo").length;
+    sections.push({
+      id: "plan", heading: t("sectionPlan", doneCount, plan.steps.length),
+      items: plan.steps.map((step) => ({
+        text: step.title,
+        note: step.status === "done" ? t("stepDone") : step.status === "skipped" ? t("stepSkipped") : step.rationale || null,
+        step: { done: step.status !== "todo", next: plan.nextStepId === step.id },
+        copy: step.text && step.status === "todo" ? { text: step.text, label: t("actionCopy"), done: t("copied") } : null,
+      })),
+    });
+  }
+  return sections;
+}
+
+/** What the insights screen says and offers, by where the app is with the plan. */
+function coachDraft(state: Extract<UiState, { kind: "insights" }>): Draft {
+  const coach = state.coach;
+  const open = state.panel ? action("openAnalysis", "actionOpenInScouty", "primary", "external") : action("showPanel", "actionShowPanel");
+  const base: Draft = {
+    title: coach.person?.name ?? t("insightsTitle"),
+    secondary: state.panel ? action("hidePanel", "actionClose", "outline") : action("openAnalysis", "actionOpenInScouty", "outline", "external"),
+    links: [action("captureAgain", "actionCaptureAgain", "link")],
+    footer: state.startFailed ? t("startFailed") : null,
+  };
+  if (runInFlight(coach)) return { ...base, body: [t("insightsAnalyzing")], working: true, primary: state.panel ? null : open };
+  if (coach.planWithheld) return { ...base, body: [t("planWithheld")], primary: action("openAnalysis", "actionOpenInScouty", "primary", "external"), secondary: state.panel ? base.secondary : null };
+  if (!coach.plan) {
+    const failed = coach.run?.status === "failed";
+    const start = action("startPlan", failed ? "actionTryAgain" : "actionWritePlan");
+    return {
+      ...base, body: [failed ? (coach.run?.message ?? t("planFailed")) : t("noPlanYet")],
+      primary: coach.canStart ? start : { ...start, disabled: true },
+      ...(coach.canStart ? {} : { hint: t("noAllowance") }),
+    };
+  }
+  const summary = coach.plan.summary || coach.summary;
+  return { ...base, body: summary ? [summary] : [], sections: coachSections(coach), primary: open };
+}
+
 type Draft = Partial<View> & { title: string };
 
 function draft(state: UiState): Draft {
@@ -118,13 +207,15 @@ function draft(state: UiState): Draft {
       };
     case "ready":
       return {
-        title: t("readyTitle"), primary: action("capture", "actionCapture"),
-        footer: state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
+        // Feature 2: a quick check of the top of the profile before the whole capture.
+        title: t("readyTitle"), primary: action("capture", "actionCapture"), secondary: action("quickCheck", "actionQuickCheck", "outline"),
+        footer: state.quickFailed ? t("quickFailed") : state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
       };
     case "recent":
       return {
         title: recentTitle(state.finalizedAt, state.now), body: [t("recentBody")],
-        primary: action("openAnalysis", "actionOpenInScouty", "primary", "external"), secondary: action("captureAgain", "actionCaptureAgain", "outline"),
+        primary: action("showResults", "actionShowResults"), secondary: action("captureAgain", "actionCaptureAgain", "outline"),
+        links: [action("openAnalysis", "actionOpenInScouty", "link", "external")],
       };
     case "capturing": {
       const counted = state.cap > 0;
@@ -147,15 +238,18 @@ function draft(state: UiState): Draft {
       return { title: t("sendingTitle"), body: [state.slow ? t("sendingSlow") : t("sendingBody")], working: true };
     case "doneComplete":
       return {
+        // Feature 1: the results open next to the profile, not only in the app.
         title: t("doneTitle"), icon: "check", body: [countsLine(state.counts)],
-        primary: action("openAnalysis", "actionOpenInScouty", "primary", "external"), secondary: action("dismiss", "actionClose", "outline"),
+        primary: action("showResults", "actionShowResults"), secondary: action("openAnalysis", "actionOpenInScouty", "outline", "external"),
+        links: [action("dismiss", "actionClose", "link")],
       };
     case "donePartial": {
       const counts = partialCountsLine(state.sections);
       return {
         // The counts line, then one short line on what is missing.
         title: t("partialTitle"), body: counts ? [counts, partialReason(state.sections, state.notExpanded)] : [partialReason(state.sections, state.notExpanded)],
-        primary: action("openAnalysis", "actionOpenInScouty", "primary", "external"), secondary: action("captureAgain", "actionCaptureAgain", "outline"),
+        primary: action("showResults", "actionShowResults"), secondary: action("captureAgain", "actionCaptureAgain", "outline"),
+        links: [action("openAnalysis", "actionOpenInScouty", "link", "external")],
       };
     }
     case "linkedinSignIn":
@@ -225,19 +319,31 @@ function draft(state: UiState): Draft {
         tone: "alert", icon: "alert", title: t("expiredTitle"), body: [t("expiredBody")],
         primary: action("captureAgain", "actionCapture"), secondary: action("dismiss", "actionOk", "outline"),
       };
+    case "insights":
+      return coachDraft(state);
+    case "quickChecking":
+      return { title: t("quickCheckingTitle"), body: [t("quickCheckingBody")], working: true, secondary: action("dismiss", "actionCancel", "outline") };
+    case "quickResult":
+      return {
+        title: t(FIT_TITLES[state.fit.level]), sections: [fitSection(state.fit)],
+        primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"),
+        footer: state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
+      };
   }
 }
 
 /** The actions that start a capture in the tab the popup (or the overlay) is on. */
-const CAPTURE_ACTIONS: readonly UiAction[] = ["capture", "captureAgain"];
+const CAPTURE_ACTIONS: readonly UiAction[] = ["capture", "captureAgain", "quickCheck"];
 
 /** Off a profile, a capture action could not start: it is shown disabled, with what to do instead. */
 function blockCapture(d: Draft): Draft {
   const blocked = (a: ViewAction | null | undefined): ViewAction | null | undefined => (a && CAPTURE_ACTIONS.includes(a.id) ? { ...a, disabled: true } : a);
   const primary = blocked(d.primary);
   const secondary = blocked(d.secondary);
-  if (primary === d.primary && secondary === d.secondary) return d;
-  return { ...d, primary, secondary, hint: t("captureNeedsProfile") };
+  const links = d.links?.map((link) => blocked(link) ?? link);
+  const changedLinks = links?.some((link, i) => link !== d.links?.[i]) ?? false;
+  if (primary === d.primary && secondary === d.secondary && !changedLinks) return d;
+  return { ...d, primary, secondary, ...(links ? { links } : {}), hint: t("captureNeedsProfile") };
 }
 
 export function viewFor(state: UiState): View {
@@ -262,5 +368,6 @@ export function viewFor(state: UiState): View {
     footer: d.footer ?? null,
     workspace,
     showSettings: workspace !== null && state.kind !== "settings",
+    sections: d.sections ?? [],
   };
 }

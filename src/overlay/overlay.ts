@@ -9,9 +9,10 @@ import { cutOff, ext } from "../ext";
 import { BRAND_MARK_PATHS } from "../ui/brand";
 import type { Message, UiAction } from "../messages";
 import { t } from "../ui/i18n";
+import { runInFlight } from "../insights-protocol";
 import type { UiState } from "../ui/state";
 import tokensCss from "../ui/tokens.css?inline";
-import { viewFor, type View } from "../ui/view";
+import { viewFor, type View, type ViewSection } from "../ui/view";
 import overlayCss from "./overlay.css?inline";
 
 export const HOST_TAG = "scouty-capture-overlay";
@@ -38,7 +39,39 @@ function markSvg(): SVGSVGElement {
   return svg;
 }
 
-export function renderOverlay(view: View, onAction: (action: UiAction) => void): HTMLElement {
+type OnAction = (action: UiAction, arg?: string) => void;
+
+/**
+ * Extension coach v1 (docs/FEATURES-v0.2.md): one group of lines. Copy is a button; copying writes
+ * to the clipboard from the click and sends nothing anywhere.
+ */
+function renderSection(section: ViewSection, onAction: OnAction): HTMLElement {
+  const box = el("section", { class: "group", "data-section": section.id, "aria-label": section.heading }, el("p", { class: "group-title" }, section.heading));
+  if (section.items.length > 0) {
+    box.append(el("ul", { class: "items" }, ...section.items.map((entry) => {
+      const row = el("li", { class: "item" });
+      if (entry.step) row.append(el("span", { class: entry.step.done ? "state state--done" : "state", "aria-hidden": "true" }, entry.step.done ? "✓" : ""));
+      else row.append(el("span", { class: "dot", "aria-hidden": "true" }));
+      row.append(el("div", { class: "item-words" },
+        el("p", { class: entry.step?.done ? "item-text item-text--done" : "item-text" }, entry.text, entry.step?.next ? el("span", { class: "badge" }, t("nextStep")) : null),
+        entry.note ? el("p", { class: "text" }, entry.note) : null,
+      ));
+      if (entry.copy) {
+        const copy = entry.copy;
+        const button = el("button", { type: "button", class: "btn btn--outline btn--small", "data-action": "copyText", "aria-live": "polite" }, copy.label);
+        button.addEventListener("click", () => {
+          onAction("copyText", copy.text);
+          button.textContent = copy.done;
+        });
+        row.append(button);
+      }
+      return row;
+    })));
+  }
+  return box;
+}
+
+export function renderOverlay(view: View, onAction: OnAction): HTMLElement {
   const message = el("div", { class: "message", role: view.tone === "alert" ? "alert" : "status", "aria-live": view.tone === "alert" ? "assertive" : "polite" },
     el("p", { class: "title" }, view.title),
     view.bullets.length > 0 && el("ul", { class: "lines" }, ...view.bullets.map((line) => el("li", {}, line))),
@@ -58,8 +91,9 @@ export function renderOverlay(view: View, onAction: (action: UiAction) => void):
   } else if (view.working) {
     message.append(el("div", { class: "progress", "aria-hidden": "true" }, el("div", { class: "shimmer" })), el("p", { class: "text working-label" }, t("working")));
   }
-  const buttons = [view.primary, view.secondary].filter((a) => a !== null).map((a) => {
-    const attrs: Record<string, string> = { type: "button", class: a.variant === "primary" ? "btn" : "btn btn--outline", "data-action": a.id };
+  const groups = view.sections.map((section) => renderSection(section, onAction));
+  const buttons = [view.primary, view.secondary, ...view.links].filter((a) => a !== null).map((a) => {
+    const attrs: Record<string, string> = { type: "button", class: a.variant === "primary" ? "btn" : a.variant === "link" ? "btn btn--link" : "btn btn--outline", "data-action": a.id };
     if (a.disabled) Object.assign(attrs, { disabled: "", "aria-describedby": "action-hint" });
     const button = el("button", attrs, a.label);
     if (!a.disabled) button.addEventListener("click", () => onAction(a.id));
@@ -69,6 +103,7 @@ export function renderOverlay(view: View, onAction: (action: UiAction) => void):
     // The Scouty mark and name, so the panel is never mistaken for part of LinkedIn.
     el("div", { class: "header" }, markSvg(), el("span", {}, t("brand"))),
     message,
+    ...groups,
     buttons.length > 0 && el("div", { class: "actions" }, ...buttons),
     view.hint !== null && el("p", { class: "text", id: "action-hint" }, view.hint),
   );
@@ -77,7 +112,7 @@ export function renderOverlay(view: View, onAction: (action: UiAction) => void):
 export type Overlay = { host: HTMLElement; update(state: UiState): void; remove(): void };
 
 /** Mounts the overlay: one host on <html>, a closed shadow root, all styles inside it. */
-export function mountOverlay(doc: Document, onAction: (action: UiAction) => void, theme?: "light" | "dark"): Overlay {
+export function mountOverlay(doc: Document, onAction: OnAction, theme?: "light" | "dark"): Overlay {
   // One overlay per page: one left by an earlier copy of the extension (reloaded or updated) goes.
   for (const stale of doc.querySelectorAll(HOST_TAG)) stale.remove();
   const host = doc.createElement(HOST_TAG);
@@ -120,7 +155,8 @@ const realTimers: Timers = { set: (fn, ms) => setInterval(fn, ms), clear: (id) =
 export function offlineRecheck(ask: () => void, timers: Timers = realTimers): (state: UiState | null) => void {
   let timer: unknown = null;
   return (state) => {
-    const offline = state?.kind === "offline" || (state?.kind === "notAnswering" && state.sending);
+    // Also while the app writes the plan (extension coach v1): the panel asks until the plan is there.
+    const offline = state?.kind === "offline" || (state?.kind === "notAnswering" && state.sending) || (state?.kind === "insights" && runInFlight(state.coach));
     if (offline && timer === null) timer = timers.set(ask, OFFLINE_RECHECK_MS);
     if (!offline && timer !== null) {
       timers.clear(timer);
@@ -161,7 +197,14 @@ export function startOverlay(doc: Document = document, timers: Timers = realTime
       return Promise.resolve(cutOff(error) ? leave() : undefined);
     }
   };
-  const onAction = (action: UiAction): void => void send({ type: "ui:action", action, tabId: null });
+  const onAction = (action: UiAction, arg?: string): void => {
+    // Copying stays in the page: the words are written to the clipboard from the click and sent nowhere.
+    if (action === "copyText") {
+      if (arg) void globalThis.navigator?.clipboard?.writeText(arg).catch(() => undefined);
+      return;
+    }
+    void send({ type: "ui:action", action, tabId: null });
+  };
   const hello = (): void => void send({ type: "overlay:hello" }).then((answer) => {
     if (answer !== undefined && !orphaned) show((answer as UiState | null) ?? null);
   });

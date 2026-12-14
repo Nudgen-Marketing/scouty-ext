@@ -7,6 +7,9 @@ import { ACTIVITY_SECTIONS, type Caps, type SectionName, type SessionResponse } 
 import type { UiState } from "../ui/state";
 import { ApiError, SignedOutError, type Api } from "./api";
 import * as auth from "./auth";
+import type { Insights } from "./insights";
+import type { Panel } from "./panel-tab";
+import type { QuickCheck } from "./quick-check";
 import { hasHostPermissions } from "./permissions";
 import type { CaptureController, CaptureState, Notice } from "./session";
 import { storeUrlFrom } from "./store-url";
@@ -23,6 +26,10 @@ export type UiContext = {
   controller: CaptureController;
   connecting: () => boolean;
   now: () => number;
+  /** Insights v1 (docs/FEATURES-v0.2.md). Without them the popup is as in 0.1. */
+  insights?: Insights;
+  quick?: QuickCheck;
+  panel?: () => Promise<Panel | null>;
 };
 
 export async function forgetSessionInfo(): Promise<void> {
@@ -189,7 +196,27 @@ export async function popupUi(ctx: UiContext, query: PopupQuery): Promise<UiStat
 
   const profile = profileFromUrl(query.tabUrl, LINKEDIN_ORIGIN);
   if (!profile) return { kind: "notOnProfile", workspace };
-  if (!(await consentGiven())) return { kind: "consent", slug: profile.key, workspace };
   const left = info.limits.capturesLeftToday;
-  return { kind: "ready", slug: profile.key, workspace, capturesLeft: left >= 0 ? left : null };
+  const capturesLeft = left >= 0 ? left : null;
+  // Feature 2: a quick check of this profile, under way or answered.
+  const quick = ctx.quick ? await ctx.quick.forTab(query.tabId, profile.key) : null;
+  if (quick && (quick.phase === "reading" || quick.phase === "checking")) return { kind: "quickChecking", workspace };
+  if (quick?.phase === "done") return { kind: "quickResult", workspace, fit: quick.fit, capturesLeft };
+  if (!(await consentGiven())) return { kind: "consent", slug: profile.key, workspace };
+  // Features 1, 2, 3: a profile the app already knows shows its plan, fit and timing, next to Capture again.
+  const known = await insightsUi(ctx, query.tabId, profile.key, profile.url, workspace);
+  if (known) return known;
+  return { kind: "ready", slug: profile.key, workspace, capturesLeft, ...(quick?.phase === "failed" ? { quickFailed: true } : {}) };
+}
+
+/** The coach screen for a profile, or null when the app does not know it (or cannot be asked and nothing is kept). */
+export async function insightsUi(ctx: UiContext, tabId: number | null, profileKey: string, linkedinUrl: string, workspace: string, panel?: boolean): Promise<UiState | null> {
+  if (!ctx.insights) return null;
+  const entry = await ctx.insights.get(profileKey, linkedinUrl);
+  if (!entry?.coach) return null;
+  const shown = panel ?? (await (async () => {
+    const p = ctx.panel ? await ctx.panel() : null;
+    return p !== null && p.tabId === tabId && p.profileKey === profileKey;
+  })());
+  return { kind: "insights", workspace, coach: entry.coach, panel: shown, ...(entry.startFailed ? { startFailed: true } : {}) };
 }

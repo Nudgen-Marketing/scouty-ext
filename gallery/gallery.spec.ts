@@ -13,12 +13,12 @@ async function open(page: Page): Promise<void> {
   await page.addScriptTag({ path: path.join(root, "node_modules", "axe-core", "axe.min.js") });
 }
 
-test("shows all 27 states in both themes, plus the overlay", async ({ page }) => {
+test("shows all 30 states in both themes, plus the overlay", async ({ page }) => {
   await open(page);
-  await expect(page.locator("[data-frame='popup']")).toHaveCount(54);
-  await expect(page.locator("[data-frame='popup'][data-theme='dark']")).toHaveCount(27);
+  await expect(page.locator("[data-frame='popup']")).toHaveCount(60);
+  await expect(page.locator("[data-frame='popup'][data-theme='dark']")).toHaveCount(30);
   const kinds = await page.locator("[data-frame='popup'][data-theme='light']").evaluateAll((els) => els.map((el) => el.getAttribute("data-state")));
-  expect(new Set(kinds).size).toBe(27);
+  expect(new Set(kinds).size).toBe(30);
   expect(await page.locator("[data-frame='overlay']").count()).toBeGreaterThanOrEqual(10);
   await expect(page.locator("[data-frame='popup'][data-state='ready'][data-theme='light'] h1")).toHaveText("Capture this profile");
   // Capture actions off a profile: disabled, with what to do instead.
@@ -30,7 +30,7 @@ test("shows all 27 states in both themes, plus the overlay", async ({ page }) =>
   const backgrounds = await page.evaluate(() => ["light", "dark"].map((theme) => getComputedStyle(document.querySelector(`[data-frame='popup'][data-theme='${theme}']`)!).backgroundColor));
   expect(backgrounds[0]).not.toBe(backgrounds[1]);
   // The header logo is the app's, in the text colour of each theme, sized like the old mark row.
-  await expect(page.locator("[data-frame='popup'] header svg[data-slot='logo'][aria-label='Scouty']")).toHaveCount(54);
+  await expect(page.locator("[data-frame='popup'] header svg[data-slot='logo'][aria-label='Scouty']")).toHaveCount(60);
   const logo = await page.evaluate(() => ["light", "dark"].map((theme) => {
     const frame = document.querySelector(`[data-frame='popup'][data-theme='${theme}']`)!;
     const svg = frame.querySelector("header svg[data-slot='logo']")!;
@@ -122,13 +122,15 @@ test("no state is larger than the 360 × 560 popup, and no overlay is wider than
   await open(page);
   const sizes = await page.locator("[data-frame='popup'], [data-frame='popup-off-profile']").evaluateAll((frames) => frames.map((frame) => {
     const view = frame.querySelector("[data-view]") as HTMLElement;
-    return { state: `${frame.getAttribute("data-state")} (${frame.getAttribute("data-theme")})`, width: view.getBoundingClientRect().width, content: view.scrollHeight, scrollWidth: view.scrollWidth };
+    return { state: `${frame.getAttribute("data-state")} (${frame.getAttribute("data-theme")})`, kind: frame.getAttribute("data-state"), width: view.getBoundingClientRect().width, height: view.getBoundingClientRect().height, content: view.scrollHeight, scrollWidth: view.scrollWidth };
   }));
-  expect(sizes).toHaveLength(60);
+  expect(sizes).toHaveLength(66);
   for (const size of sizes) {
     expect(size.width, size.state).toBe(360);
     expect(size.scrollWidth, size.state).toBeLessThanOrEqual(360);
-    expect(size.content, size.state).toBeLessThanOrEqual(560);
+    // The insights screen (insights v1) holds a whole plan: it scrolls inside the 560 px popup.
+    if (size.kind === "insights") expect(size.height, size.state).toBeLessThanOrEqual(560);
+    else expect(size.content, size.state).toBeLessThanOrEqual(560);
   }
   const cards = await page.locator("[data-frame='overlay']").evaluateAll((frames) => frames.map((frame) => {
     const card = frame.querySelector("scouty-capture-overlay")!.shadowRoot!.querySelector(".card")!.getBoundingClientRect();

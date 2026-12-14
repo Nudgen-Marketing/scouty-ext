@@ -57,8 +57,13 @@ function Popup() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const onAction = (action: UiAction): void => {
+  const onAction = (action: UiAction, arg?: string): void => {
     const tab = tabId ?? null;
+    // Copying happens here, from the click: the words never go back to the background.
+    if (action === "copyText") {
+      if (arg) void navigator.clipboard?.writeText(arg).catch(() => undefined);
+      return;
+    }
     if (action === "allow") {
       // Called straight from the click, before any await: the browser requires a user action.
       void requestHostPermissions().then(() => refresh(tab, settings));

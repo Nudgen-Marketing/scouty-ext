@@ -11,9 +11,17 @@ pages), loaded as you would by clicking, and it makes no other request to the ne
 longer posts and lists in full it presses only inline "see more" and "show more results" controls,
 which the network's own page answers as it would for you. It never posts, likes, comments, follows,
 connects or messages, and sends nothing to the network. It does not read your password, cookies,
-messages, contacts or feed, and it does nothing until you press Capture. It reads one person at a
-time. The only background work it does is finishing sending a capture you started (see "When"
+messages, contacts or feed, and it reads nothing until you press Capture or Quick check. It reads one
+person at a time. The only background work it does is finishing sending a capture you started (see "When"
 below).
+
+Two smaller things also happen only because of what you do. When you open the extension's window on
+the profile of a person your workspace has already captured, it sends that profile's address (never
+its content) to Scouty to show the plan Scouty wrote for them, with why now is a good moment and each
+text ready to copy; Copy puts a text on your clipboard and sends nothing. When you press Quick check,
+it reads only the top of the profile page you are on (the name, headline and first sections) and
+sends that to Scouty, which asks its AI provider how well the person fits your offer: no capture is
+made, and neither Scouty nor your workspace keeps what was read.
 
 To send captures to your workspace it signs you in to Scouty through your browser. This is the
 one piece of authentication information it handles: a Scouty access token (and the refresh token
@@ -51,8 +59,8 @@ this extension at your own risk.
 
 | Question | Answer |
 | --- | --- |
-| Which pages are read | Six pages of the one person you chose: the profile, its experience and skills detail pages, and the posts, comments and reactions activity pages. Never the contact-info overlay, your messages, your feed or any other page. |
-| When | Only after you press Capture, in the tab you are looking at. Nothing is ever read in the background. The only background work is finishing a capture you started: if sending it fails (for example while you are offline), the extension keeps what was already read, in memory, and tries sending it again while the browser stays open, for up to 20 minutes; after that it is deleted. |
+| Which pages are read | Six pages of the one person you chose: the profile, its experience and skills detail pages, and the posts, comments and reactions activity pages. A Quick check reads only the top of the profile page you are on. Never the contact-info overlay, your messages, your feed or any other page. |
+| When | Only after you press Capture or Quick check, in the tab you are looking at. Opening the extension's window on a captured person's profile sends only that profile's address, to show Scouty's plan. Nothing is ever read in the background. The only background work is finishing a capture you started: if sending it fails (for example while you are offline), the extension keeps what was already read, in memory, and tries sending it again while the browser stays open, for up to 20 minutes; after that it is deleted. |
 | Where it is sent | Only to the Scouty app (`https://scouty.to`). The extension has no other network destination and sends no analytics. |
 | What is stored in the browser | Your Scouty connection, which is authentication information: a short-lived Scouty access token in memory and a refresh token in the extension's local storage, both in the browser's extension storage only and sent only to Scouty. Also the fact that you accepted the first-run notice. Captured content is held in memory only while it is being sent. |
 | Data types declared to the stores | Website content and personally identifying information (the captured person's profile and activity), and authentication information (the Scouty access token and refresh token above). Chrome Web Store data usage: "Personally identifiable information", "Website content" and "Authentication information". Firefox `data_collection_permissions`: `websiteContent`, `personallyIdentifyingInfo` and `authenticationInfo`. |

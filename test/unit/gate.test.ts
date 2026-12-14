@@ -134,3 +134,24 @@ describe("background message gate", () => {
     });
   });
 });
+
+describe("extension coach v1: the plan panel (docs/FEATURES-v0.2.md)", () => {
+  const PANEL_TAB = 21;
+  const idle = { phase: "idle", notice: null } as unknown as CaptureState;
+
+  it("the panel's tab may ask for its screen and press its own actions; another tab may not", async () => {
+    vi.mocked(deps.controller.current).mockResolvedValue(idle);
+    const withPanel = createGate({ ...deps, captureTab: async () => null, panelTab: async () => PANEL_TAB });
+    expect(await withPanel({ type: "overlay:hello" }, tabSender(PANEL_TAB))).toEqual({ kind: "reading" });
+    expect(await withPanel({ type: "overlay:hello" }, tabSender(PANEL_TAB + 1))).toBeNull();
+    await withPanel({ type: "ui:action", action: "hidePanel", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "startPlan", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "hidePanel", tabId: null }, tabSender(PANEL_TAB + 1));
+    // Settings, sign-out and the quick check stay popup-only, panel or not.
+    await withPanel({ type: "ui:action", action: "disconnect", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "quickCheck", tabId: null }, tabSender(PANEL_TAB));
+    expect(deps.acts).toEqual([["hidePanel", PANEL_TAB], ["startPlan", PANEL_TAB]]);
+    expect(OVERLAY_ACTIONS).toEqual(expect.arrayContaining(["showResults", "hidePanel", "startPlan"]));
+    expect(OVERLAY_ACTIONS).not.toContain("quickCheck");
+  });
+});

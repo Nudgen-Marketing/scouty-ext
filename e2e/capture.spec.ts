@@ -296,6 +296,9 @@ test("extension below the minimum version: told to update, nothing is read", asy
 
 test("recently captured: offers what Scouty has, and Capture again reads the profile again", async ({ rig }) => {
   rig.stub.state.caps = { posts: 0, comments: 0, reactions: 0 };
+  // Without the coach route (an app before extension coach v1, or Scouty not answering it) the
+  // popup offers Capture as in 0.1, and the { recent } answer is what says the profile is known.
+  rig.stub.fail(/ext\/coach/, "500", 1000);
   const { page, popup } = await startCapture(rig, "no-activity-person");
   await expect(heading(popup)).toHaveText("Done");
   await popup.getByRole("button", { name: "Close", exact: true }).click();
@@ -304,6 +307,8 @@ test("recently captured: offers what Scouty has, and Capture again reads the pro
   await popup.getByRole("button", { name: "Capture", exact: true }).click();
   await expect(heading(popup)).toHaveText("Captured today");
   await expect(popup.getByRole("button", { name: "Open in Scouty" })).toBeVisible();
+  // The page never stays on the "Sending to Scouty…" drawn while Scouty was asked.
+  await expect.poll(() => rig.overlayText(page)).not.toContain("Sending to Scouty");
   // The { recent } answer names the app page (recent.appUrl). No app tab opened LinkedIn here:
   // "Open in Scouty" goes to the app tab already on that page, not a new tab.
   const app = await rig.openApp("/dashboard?view=old");
@@ -483,4 +488,62 @@ test("Disconnect pressed twice: one sign-out, the grant revoked once, back to Ge
   await expect(heading(popup)).toHaveText("Get started with Scouty");
   expect(rig.stub.state.requests.filter((r) => r.path === "/oauth/revoke")).toHaveLength(1);
   expect([...rig.stub.state.grants.values()].every((grant) => grant.revoked)).toBe(true);
+});
+
+test("extension coach v1: the app's plan opens next to the profile with Copy; the quick check reads only the top of a profile", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  // Feature 1: "See results here" asks the app to write the plan and opens the panel on the page.
+  await popup.getByRole("button", { name: "See results here" }).click();
+  await expect(heading(popup)).toHaveText("Synthetic Person One");
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(true);
+  await expect.poll(() => rig.overlayText(page)).toContain("Send an invite with a note");
+  const panel = await rig.overlayText(page);
+  // Feature 3 first, every line dated; then the fit (feature 2's levels) and the plan with Copy.
+  for (const words of ["Why reach out now", "Fit with your offer", "Plan · 0 of", "Copy"]) expect(panel).toContain(words);
+  expect(panel).toMatch(/Why reach out now.*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}/s);
+  for (const gone of ["Your team", "What's new", "Mark “"]) expect(panel).not.toContain(gone);
+  // One analysis was started, in the app's plan shape.
+  const entry = rig.stub.state.coachByKey.get(SLUG)!;
+  expect(entry.run).toMatchObject({ status: "done" });
+  expect(entry.plan!.steps.map((s) => s.stepKey)).toContain("reply:next");
+  // Copy in the popup: the words go to the clipboard, nothing is sent anywhere.
+  const requests = rig.stub.state.requests.length;
+  await rig.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await popup.getByRole("button", { name: "Copy" }).first().click();
+  await expect(popup.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(rig.stub.state.requests.slice(requests).filter((r) => r.path !== "/api/linkedin/ext/coach" && r.path !== "/api/linkedin/ext/session")).toEqual([]);
+  // Nothing more was read, and nothing was sent to LinkedIn.
+  expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/")).map((r) => r.path)).toEqual(rig.linkedin.pagesOf(SLUG));
+  expectReadOnly(rig, [SLUG]);
+  // A reload of the page (F5) brings the panel back next to the profile.
+  await page.reload();
+  await expect.poll(() => rig.overlayText(page)).toContain("Send an invite with a note");
+  // A page that wiped the panel (as a site may), once the reload's own checks are over: a popup
+  // opened now offers to show it again.
+  await page.waitForTimeout(4_500);
+  await page.evaluate(() => document.querySelector("scouty-capture-overlay")?.remove());
+  const reopened = await rig.openPopup(tabId);
+  await expect(reopened.getByRole("button", { name: "Show next to the profile" })).toBeVisible();
+  await reopened.close();
+  await popup.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(false);
+
+  // Feature 2: the quick check of another profile reads only its top page and makes no capture.
+  // (The harness finds a LinkedIn tab by its address, so the first one is closed.)
+  await page.close();
+  const other = await rig.openProfile("renamed-person");
+  const quick = await rig.openPopup(other.tabId);
+  await expect(heading(quick)).toHaveText("Capture this profile");
+  const before = rig.linkedin.requests.filter((r) => r.path.startsWith("/in/renamed-person")).length;
+  await quick.getByRole("button", { name: "Quick check first" }).click();
+  await expect(heading(quick)).toHaveText(/fit$|tell yet$/);
+  await expect(quick.getByText("Fit with your offer", { exact: false })).toBeVisible();
+  expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/renamed-person")).length).toBe(before);
+  expectOnlyExpandClicks(await rig.clicks(other.page));
+  expect(rig.stub.state.captures.size).toBe(1);
+  await quick.getByRole("button", { name: "Not now" }).click();
+  await expect(heading(quick)).toHaveText("Capture this profile");
+  expect(rig.problems).toEqual([]);
 });

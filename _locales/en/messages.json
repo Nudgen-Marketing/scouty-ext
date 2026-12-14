@@ -367,5 +367,98 @@
   "extTitle": {
     "message": "Scouty B2B Prospector",
     "description": "Toolbar tooltip and popup window title."
+  },
+  "sectionFit": {
+    "message": "Fit with your offer"
+  },
+  "fitStrong": {
+    "message": "Strong fit"
+  },
+  "fitWeak": {
+    "message": "Weak fit"
+  },
+  "fitStrongTitle": {
+    "message": "Looks like a strong fit"
+  },
+  "fitWeakTitle": {
+    "message": "Probably not a fit"
+  },
+  "sectionPlan": {
+    "message": "Plan · $1 of $2 done"
+  },
+  "nextStep": {
+    "message": "Next"
+  },
+  "actionCopy": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "actionQuickCheck": {
+    "message": "Quick check first"
+  },
+  "quickFailed": {
+    "message": "Couldn't check this profile. Try again, or capture it."
+  },
+  "actionShowResults": {
+    "message": "See results here"
+  },
+  "insightsTitle": {
+    "message": "About this lead"
+  },
+  "insightsAnalyzing": {
+    "message": "Scouty is writing the plan. This takes about a minute."
+  },
+  "actionShowPanel": {
+    "message": "Show next to the profile"
+  },
+  "quickCheckingTitle": {
+    "message": "Checking this profile…"
+  },
+  "quickCheckingBody": {
+    "message": "Scouty reads only the top of this profile."
+  },
+  "actionNotNow": {
+    "message": "Not now"
+  },
+  "sectionTiming": {
+    "message": "Why reach out now"
+  },
+  "fitSome": {
+    "message": "Some fit"
+  },
+  "fitUnclear": {
+    "message": "Not enough to tell"
+  },
+  "fitSomeTitle": {
+    "message": "Could be a fit"
+  },
+  "fitUnclearTitle": {
+    "message": "Not enough to tell yet"
+  },
+  "stepDone": {
+    "message": "Done"
+  },
+  "stepSkipped": {
+    "message": "Skipped"
+  },
+  "startFailed": {
+    "message": "Couldn't reach Scouty. Try again."
+  },
+  "planWithheld": {
+    "message": "Open Scouty to confirm this is the right person."
+  },
+  "noPlanYet": {
+    "message": "Scouty hasn't written a plan for this person yet."
+  },
+  "actionWritePlan": {
+    "message": "Write the plan"
+  },
+  "planFailed": {
+    "message": "Couldn't write the plan. Try again."
+  },
+  "noAllowance": {
+    "message": "No plans left for now. Try again later."
   }
 }

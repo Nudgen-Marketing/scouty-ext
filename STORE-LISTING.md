@@ -28,7 +28,9 @@ other browser.
 ```
 Scouty B2B Prospector helps you research a B2B lead and prepare your first message to them.
 
-Open the lead's profile on a supported social network in your browser and press Capture. The extension reads that one person's profile, experience and skills, and their recent posts, comments and reactions, as the network shows them to you. It sends what it read to your Scouty workspace, where Scouty writes a step-by-step plan: what to look at, when to connect, and a note and first message in their language, ready to copy.
+Open the lead's profile on a supported social network in your browser and press Capture. The extension reads that one person's profile, experience and skills, and their recent posts, comments and reactions, as the network shows them to you. It sends what it read to your Scouty workspace, where Scouty writes a step-by-step plan: what to look at, when to connect, and a note and first message in their language, ready to copy. The plan then shows next to the profile, with why now is a good moment to reach out and a Copy button on every message.
+
+Not sure the lead is worth it? Quick check reads only the top of their profile and tells you how well they fit your offer, without a full capture.
 
 It reads only the pages of the person you capture, and presses only "see more" and "show more results" to read them in full. It never posts, likes, comments, connects or messages for you, and it does not read your password, cookies, messages, contacts or feed. Nothing runs until you press Capture; the only background work is finishing sending a capture you started. You can stop a capture at any time.
 
@@ -39,7 +41,7 @@ Social networks often don't allow automated tools like this one and may restrict
 
 ## Privacy practices (Chrome "Privacy" tab; Edge "Properties"; AMO data collection)
 
-- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions.
+- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions, which the extension then shows next to that profile. Quick check, on the user's click, sends only the top of that person's profile for a fit check that is not stored.
 - **Permission justifications:**
   - `scripting`: to read the profile pages of the person the user chose to capture, only during that capture.
   - `storage`: to keep the user's Scouty connection, the first-run consent, and a capture in progress (in memory) until Scouty confirms it.

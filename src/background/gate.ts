@@ -7,7 +7,11 @@ import { devRequest } from "./dev-log";
 import type { CaptureController, CaptureState } from "./session";
 
 /** What the overlay in the LinkedIn tab may ask for. Everything else comes from the popup only. */
-export const OVERLAY_ACTIONS: readonly UiAction[] = ["stop", "dismiss", "openAnalysis", "retryNow", "captureAgain", "capture", "connect", "openScouty", "openStore"];
+export const OVERLAY_ACTIONS: readonly UiAction[] = [
+  "stop", "dismiss", "openAnalysis", "retryNow", "captureAgain", "capture", "connect", "openScouty", "openStore",
+  // Extension coach v1 (docs/FEATURES-v0.2.md): the plan panel next to the profile.
+  "showResults", "hidePanel", "startPlan",
+];
 
 export type Sender = { id?: string; url?: string; tab?: { id?: number } };
 
@@ -18,6 +22,8 @@ export type GateDeps = {
    * a restarted background still knows it while an idle notice, which has no tab id, is shown.
    */
   captureTab: () => Promise<number | null>;
+  /** The tab that shows the plan panel (extension coach v1), if any. Its overlay may ask too. */
+  panelTab?: () => Promise<number | null>;
   overlayState: (state: CaptureState, tabId: number) => Promise<UiState | null>;
   popupState: (tabId: number | null, settings: boolean) => Promise<unknown>;
   act: (action: UiAction, tabId: number | null) => Promise<void>;
@@ -28,7 +34,7 @@ export function createGate(deps: GateDeps): (message: Message, sender: Sender) =
   const { controller } = deps;
   /** The overlay in this tab shows the capture: its own tab, or the tab its last screen (an idle notice) went to. */
   const owns = async (state: CaptureState, tabId: number): Promise<boolean> =>
-    ("tabId" in state && state.tabId === tabId) || (await deps.captureTab()) === tabId;
+    ("tabId" in state && state.tabId === tabId) || (await deps.captureTab()) === tabId || (deps.panelTab ? (await deps.panelTab()) === tabId : false);
   return async function handle(message, sender) {
     if (sender.id !== ext.runtime.id) return null;
     const fromPage = typeof sender.url === "string" && sender.url.startsWith(ext.runtime.getURL(""));

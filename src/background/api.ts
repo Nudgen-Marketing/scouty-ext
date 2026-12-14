@@ -6,6 +6,7 @@ import {
   type CreateCreated, type CreateRecent, type CreateRequest, type ErrorBody, type FinalizeResponse, type Manifest,
   type SectionName, type SessionResponse, type StatusResponse,
 } from "../protocol";
+import type { CoachRequest, CoachResponse, QuickCheckRequest, QuickCheckResponse } from "../insights-protocol";
 
 const ID = "[A-Za-z0-9_-]{8,128}";
 const ALLOWED_PATHS: readonly RegExp[] = [
@@ -16,6 +17,9 @@ const ALLOWED_PATHS: readonly RegExp[] = [
   new RegExp(`^/api/linkedin/ext/captures/${ID}$`),
   new RegExp(`^/api/linkedin/ext/captures/${ID}/sections/(${SECTION_NAMES.join("|")})$`),
   new RegExp(`^/api/linkedin/ext/captures/${ID}/finalize$`),
+  // Extension coach v1 (docs/FEATURES-v0.2.md).
+  /^\/api\/linkedin\/ext\/coach$/,
+  /^\/api\/linkedin\/ext\/quick-check$/,
 ];
 
 /** Builds a Scouty API URL, or throws. The only way a request URL is made. */
@@ -240,6 +244,16 @@ export function createApi(tokens: TokenSource) {
         headers: { ...JSON_TYPE, "X-Capture-Token": capture.uploadToken, "Idempotency-Key": idempotencyKey },
         body: serialize(manifest), deadline: capture.expiresAt, onRetry,
       }),
+
+    // ---- Extension coach v1 (docs/FEATURES-v0.2.md). Answers are checked by the caller (insights-protocol.ts). ----
+
+    /** The app's coach for the profile: read only (start false), or begin the analysis (start true). */
+    coach: (request: CoachRequest): Promise<CoachResponse> =>
+      call({ method: "POST", path: "/api/linkedin/ext/coach", tokens, headers: JSON_TYPE, body: JSON.stringify(request), maxAttempts: request.start ? 1 : 2 }),
+
+    /** The fit of a profile from the top of its page only; no capture is made. */
+    quickCheck: (request: QuickCheckRequest): Promise<QuickCheckResponse> =>
+      call({ method: "POST", path: "/api/linkedin/ext/quick-check", tokens, headers: JSON_TYPE, body: JSON.stringify(request), maxAttempts: 2 }),
 
     status: (capture: CaptureRef): Promise<StatusResponse> =>
       call({

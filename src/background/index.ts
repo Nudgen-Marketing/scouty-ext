@@ -17,7 +17,10 @@ import { CaptureController, type CaptureState } from "./session";
 import { storeUrlFrom } from "./store-url";
 import { deferUpdates } from "./update";
 import { clearWake, onWake, wakeAt } from "./wake";
-import { captureUi, forgetSessionInfo, giveConsent, popupUi, sessionInfo, startCapture, targetIsProfile, type UiContext } from "./ui-state";
+import { consentGiven, captureUi, forgetSessionInfo, giveConsent, insightsUi, popupUi, sessionInfo, startCapture, targetIsProfile, type UiContext } from "./ui-state";
+import { createInsights } from "./insights";
+import { panelTab, setPanelTab } from "./panel-tab";
+import { createQuickCheck } from "./quick-check";
 
 const api = createApi(auth.tokenSource);
 let connecting = false;
@@ -72,7 +75,46 @@ const controller = new CaptureController({
   changed: (state) => void broadcast(state),
 });
 
-const ui: UiContext = { api, controller, connecting: () => connecting, now: Date.now };
+const sessionStore = {
+  get: async (key: string) => (await ext.storage.session.get(key))[key],
+  set: (key: string, value: unknown) => ext.storage.session.set({ [key]: value }),
+  remove: (key: string) => ext.storage.session.remove(key),
+};
+
+// Extension coach v1 (docs/FEATURES-v0.2.md).
+const insights = createInsights({ api, store: sessionStore, now: Date.now });
+const quick = createQuickCheck({
+  api, store: sessionStore, now: Date.now,
+  async inject(tabId) {
+    try {
+      await ext.scripting.executeScript({ target: { tabId }, files: ["reader.js"] });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  changed: () => void ext.runtime.sendMessage({ type: "ui:changed" } satisfies Message).catch(() => undefined),
+});
+
+/**
+ * Whether the panel is really on the page: a reload, or the site itself, can wipe it while it is
+ * still recorded as open. The popup then offers "Show next to the profile" again.
+ */
+async function panelOnPage(tabId: number): Promise<boolean> {
+  try {
+    const [first] = await ext.scripting.executeScript({ target: { tabId }, func: () => document.querySelector("scouty-capture-overlay") !== null });
+    return first?.result === true;
+  } catch {
+    return false;
+  }
+}
+const ui: UiContext = {
+  api, controller, connecting: () => connecting, now: Date.now, insights, quick,
+  panel: async () => {
+    const panel = await panelTab();
+    return panel && (await panelOnPage(panel.tabId)) ? panel : null;
+  },
+};
 
 async function workspaceName(): Promise<string> {
   const info = await sessionInfo(ui);
@@ -82,9 +124,59 @@ async function workspaceName(): Promise<string> {
 /** The overlay's screen in its tab; a capture action there starts in that tab, so it needs a profile too. */
 async function overlayState(state: CaptureState, tabId: number): Promise<UiState | null> {
   const extras = await controller.extras();
-  const view = captureUi(state, { minutesLeft: extras.minutesLeft }, await workspaceName(), Date.now());
+  // A capture's screens come first in its own tab (and an idle notice in the tab it was shown in).
+  const own = ("tabId" in state && state.tabId === tabId) || (!("tabId" in state) && (await captureTab()) === tabId);
+  const view = own ? captureUi(state, { minutesLeft: extras.minutesLeft }, await workspaceName(), Date.now()) : null;
   if (view?.kind === "capturing") await controller.noteMinutesLeft(view.minutesLeft);
-  return view ? { ...view, onProfile: await targetIsProfile(state, tabId, await tabUrl(tabId)) } : null;
+  if (view) return { ...view, onProfile: await targetIsProfile(state, tabId, await tabUrl(tabId)) };
+  return panelState(tabId);
+}
+
+/** Feature 1: the plan panel in its tab, while that tab still shows the profile it was opened for. */
+async function panelState(tabId: number): Promise<UiState | null> {
+  const panel = await panelTab();
+  if (!panel || panel.tabId !== tabId) return null;
+  const profile = profileFromUrl(await tabUrl(tabId), LINKEDIN_ORIGIN);
+  if (!profile || profile.key !== panel.profileKey) return null;
+  return insightsUi(ui, tabId, profile.key, profile.url, await workspaceName(), true);
+}
+
+/** Redraws the panel (once the plan is asked for or written) and tells the popup. */
+async function redrawPanel(): Promise<void> {
+  ext.runtime.sendMessage({ type: "ui:changed" } satisfies Message).catch(() => undefined);
+  const panel = await panelTab();
+  if (!panel) return;
+  const state = await controller.current();
+  const view = await overlayState(state, panel.tabId);
+  const message: Message = view ? { type: "overlay:state", state: view } : { type: "overlay:remove" };
+  ext.tabs.sendMessage(panel.tabId, message).catch(() => undefined);
+}
+
+/** Shows the plan next to the profile in the tab: the panel is injected there (or redrawn if it is). */
+async function openPanel(tabId: number | null): Promise<void> {
+  if (tabId === null) return;
+  const profile = profileFromUrl(await tabUrl(tabId), LINKEDIN_ORIGIN);
+  if (!profile) return;
+  const previous = await panelTab();
+  await setPanelTab({ tabId, profileKey: profile.key });
+  if (previous && previous.tabId !== tabId) ext.tabs.sendMessage(previous.tabId, { type: "overlay:remove" } satisfies Message).catch(() => undefined);
+  try {
+    await ext.scripting.executeScript({ target: { tabId }, files: ["overlay.js"] });
+  } catch {
+    // Not permitted on this page: the popup still shows the results.
+  }
+  await redrawPanel();
+}
+
+async function closePanel(): Promise<void> {
+  const panel = await panelTab();
+  await setPanelTab(null);
+  if (panel) {
+    const state = await controller.current();
+    const view = "tabId" in state && state.tabId === panel.tabId ? await overlayState(state, panel.tabId) : null;
+    ext.tabs.sendMessage(panel.tabId, (view ? { type: "overlay:state", state: view } : { type: "overlay:remove" }) satisfies Message).catch(() => undefined);
+  }
+  ext.runtime.sendMessage({ type: "ui:changed" } satisfies Message).catch(() => undefined);
 }
 
 /** Tells the popup (if open) and the overlay in the capture tab to redraw. */
@@ -98,7 +190,10 @@ async function broadcast(state: CaptureState): Promise<void> {
     tab = state.tabId;
     await setCaptureTab(tab);
   } else if (state.notice?.kind === "recent") {
-    tab = null;
+    // The notice lives in the popup. Its tab may still hold an overlay (a capture made there, or the
+    // "Sending to Scouty…" drawn while Scouty was asked): it is redrawn below, to the plan panel or
+    // removed, so it never stays on "Sending".
+    tab = state.notice.tabId;
     await setCaptureTab(null);
   } else {
     tab = await captureTab();
@@ -167,6 +262,33 @@ async function capture(tabId: number | null, recapture: boolean): Promise<void> 
 async function act(action: UiAction, tabId: number | null): Promise<void> {
   const state = await controller.current();
   switch (action) {
+    case "showResults": {
+      // The profile just captured (or the one a "recent" notice is about), in its tab.
+      const target = "tabId" in state ? state.tabId : state.phase === "idle" && state.notice?.kind === "recent" ? state.notice.tabId : tabId;
+      // The app writes the plan now (it starts an analysis only when none is current).
+      const profile = profileFromUrl(await tabUrl(target), LINKEDIN_ORIGIN);
+      if (profile) await insights.start(profile.key, profile.url);
+      if (state.phase === "done" || state.phase === "idle") await controller.dismiss();
+      return openPanel(target);
+    }
+    case "showPanel": return openPanel(tabId);
+    case "hidePanel": return closePanel();
+    case "quickCheck": {
+      if (!(await consentGiven())) return;
+      if (state.phase !== "idle" && state.phase !== "done") return;
+      const url = await tabUrl(tabId);
+      if (tabId === null || !url) return;
+      await quick.start(tabId, url);
+      return;
+    }
+    case "startPlan": {
+      // "Write the plan" or "Try again": the profile of the panel's tab, or the popup's.
+      const panel = await panelTab();
+      const profile = profileFromUrl(await tabUrl(tabId ?? panel?.tabId ?? null), LINKEDIN_ORIGIN);
+      if (!profile) return;
+      await insights.start(profile.key, profile.url);
+      return redrawPanel();
+    }
     case "connect": void connect(); return;
     case "signUp": void connect({ create: true }); return;
     case "cancelConnect":
@@ -175,10 +297,10 @@ async function act(action: UiAction, tabId: number | null): Promise<void> {
       void broadcast(state);
       return;
     case "acceptConsent": await giveConsent(); return capture(tabId, false);
-    case "capture": return capture(tabId, false);
-    case "captureAgain": return capture(tabId, true);
+    case "capture": await quick.clear(); return capture(tabId, false);
+    case "captureAgain": await quick.clear(); return capture(tabId, true);
     case "stop": return controller.userStop();
-    case "dismiss": return controller.dismiss();
+    case "dismiss": await quick.clear(); return controller.dismiss();
     case "retryNow": return controller.resume();
     case "openAnalysis": {
       const linkedinTab = "tabId" in state ? state.tabId : tabId;
@@ -203,9 +325,21 @@ async function act(action: UiAction, tabId: number | null): Promise<void> {
   }
 }
 
+/** The reader's messages go to the quick check while it reads (feature 2), else to the capture. */
+const readers = {
+  current: () => controller.current(),
+  retryIfDue: (options?: { online?: boolean }) => controller.retryIfDue(options),
+  readerHello: async (tabId: number | null) => ((await quick.owns(tabId)) ? quick.readerHello(tabId) : controller.readerHello(tabId)),
+  readerProgress: async (tabId: number | null, section: Parameters<CaptureController["readerProgress"]>[1], count: number) =>
+    ((await quick.owns(tabId)) ? quick.readerProgress(tabId) : controller.readerProgress(tabId, section, count)),
+  readerResult: async (tabId: number | null, section: Parameters<CaptureController["readerResult"]>[1], seq: number, result: Parameters<CaptureController["readerResult"]>[3]) =>
+    ((await quick.owns(tabId)) ? quick.readerResult(tabId, result) : controller.readerResult(tabId, section, seq, result)),
+};
+
 const handle = createGate({
-  controller,
+  controller: readers,
   captureTab,
+  panelTab: async () => (await panelTab())?.tabId ?? null,
   overlayState,
   popupState: async (tabId, settings) => popupUi(ui, { tabId, tabUrl: await tabUrl(tabId), settings }),
   act,
@@ -222,9 +356,34 @@ function listen(): void {
     handle(message, sender).then(sendResponse, () => sendResponse(null));
     return true;
   });
-  ext.tabs.onRemoved.addListener((tabId) => void controller.tabRemoved(tabId));
+  ext.tabs.onRemoved.addListener((tabId) => {
+    void controller.tabRemoved(tabId);
+    void panelTab().then((panel) => (panel?.tabId === tabId ? setPanelTab(null) : undefined));
+  });
   ext.tabs.onUpdated.addListener((tabId, change) => {
-    if (change.status === "complete") void controller.tabLoaded(tabId);
+    if (change.status === "complete") {
+      void controller.tabLoaded(tabId);
+      // A reload of the profile the panel is open for (F5) wipes the page: the panel is drawn again,
+      // unless a capture is running in that tab (its own screens come first). LinkedIn keeps building
+      // its page after "complete", so it is checked again a little later and redrawn if it is gone.
+      const restore = async (): Promise<void> => {
+        const panel = await panelTab();
+        if (panel?.tabId !== tabId) return;
+        const state = await controller.current();
+        if ("tabId" in state && state.tabId === tabId && state.phase !== "done") return;
+        if (profileFromUrl(await tabUrl(tabId), LINKEDIN_ORIGIN)?.key !== panel.profileKey) return;
+        if (!(await panelOnPage(tabId))) await openPanel(tabId);
+      };
+      void restore();
+      for (const ms of [1_500, 4_000]) setTimeout(() => void restore(), ms);
+    }
+    // LinkedIn moves between profiles without reloading: the panel goes when its profile does.
+    if (change.url !== undefined) void panelTab().then(async (panel) => {
+      if (panel?.tabId !== tabId || profileFromUrl(change.url, LINKEDIN_ORIGIN)?.key === panel.profileKey) return;
+      await setPanelTab(null);
+      const state = await controller.current();
+      if (!("tabId" in state && state.tabId === tabId)) ext.tabs.sendMessage(tabId, { type: "overlay:remove" } satisfies Message).catch(() => undefined);
+    });
   });
   // A browser start never finds a capture from the previous run.
   ext.runtime.onStartup.addListener(() => void outbox.purgeOnStartup().then(() => controller.reset()));
