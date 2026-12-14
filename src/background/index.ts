@@ -82,7 +82,8 @@ const sessionStore = {
 };
 
 // Extension coach v1 (docs/FEATURES-v0.2.md).
-const insights = createInsights({ api, store: sessionStore, now: Date.now });
+// A newer answer found in the background redraws the popup and the panel.
+const insights = createInsights({ api, store: sessionStore, now: Date.now, changed: () => void redrawPanel() });
 const quick = createQuickCheck({
   api, store: sessionStore, now: Date.now,
   async inject(tabId) {

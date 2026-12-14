@@ -126,7 +126,9 @@ export function signalDate(date: string): string {
   const time = signalTime(date);
   if (time === null) return date;
   const withDay = date.length > 7;
-  return new Date(time).toLocaleDateString(undefined, { timeZone: "UTC", year: "numeric", month: "short", ...(withDay ? { day: "numeric" } : {}) });
+  // In the language of the texts (messages.json's dateLocale), never the computer's: an English
+  // screen on a Vietnamese computer says "Oct 2026", not "thg 10 2026".
+  return new Date(time).toLocaleDateString(t("dateLocale") || "en", { timeZone: "UTC", year: "numeric", month: "short", ...(withDay ? { day: "numeric" } : {}) });
 }
 
 const FIT_WORDS: Record<Fit["level"], string> = { strong: "fitStrong", some: "fitSome", weak: "fitWeak", unclear: "fitUnclear" };

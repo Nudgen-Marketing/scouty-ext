@@ -63,6 +63,35 @@ describe("the plan (feature 1) and why now (feature 3)", () => {
     for (const signal of ready.timing) expect(signal.date).toMatch(/^\d{4}-\d{2}(-\d{2})?$/);
   });
 
+  it("a step ticked in the app shows within seconds: the kept plan is shown at once and asked for again", async () => {
+    const r = await captured();
+    let redraws = 0;
+    const insights = createInsights({ api: r.api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    const asks = () => r.stub.state.requests.filter((q) => q.path === "/api/linkedin/ext/coach").length;
+    await insights.start(KEY, PROFILE_URL);
+    r.clock.now += 10_000;
+    const first = (await insights.get(KEY, PROFILE_URL, { fresh: true }))!.coach!.plan!;
+    expect(first.steps[0]!.status).toBe("todo");
+    const before = asks();
+    // The user ticks the first step in the app.
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    r.clock.now += 1_000;
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("todo");
+    expect(asks()).toBe(before);
+    r.clock.now += 5_000;
+    // Older than REVALIDATE_MS: shown at once, asked again in the background, then redrawn.
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("todo");
+    await insights.settled();
+    expect(asks()).toBe(before + 1);
+    expect(redraws).toBe(1);
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("done");
+    // Nothing changed since: no redraw.
+    r.clock.now += 6_000;
+    await insights.get(KEY, PROFILE_URL);
+    await insights.settled();
+    expect(redraws).toBe(1);
+  });
+
   it("pressing start twice starts one analysis; no plans left is said, not hidden", async () => {
     const r = await captured({ plansLeft: 1 });
     const insights = createInsights({ api: r.api, store, now: () => r.clock.now });

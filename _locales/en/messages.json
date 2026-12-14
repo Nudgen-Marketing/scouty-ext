@@ -425,6 +425,10 @@
   "sectionTiming": {
     "message": "Why reach out now"
   },
+  "dateLocale": {
+    "message": "en",
+    "description": "The language (a BCP 47 tag) dates are written in: the language of these texts, so a date never reads in another language than the screen."
+  },
   "fitSome": {
     "message": "Some fit"
   },
