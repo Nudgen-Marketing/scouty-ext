@@ -27,7 +27,7 @@ export const SAMPLE_COACH: CoachView = {
       { id: "step_invite_03", stepKey: "connect", stage: "connect", kind: "connect", title: "Send an invite with a note", rationale: "Mention the hiring post.", text: "Hi, your post on hiring reps rang true. Happy to swap notes.", charLimit: 200, waitDays: 2, status: "todo" },
     ],
   },
-  appUrl: "https://scouty.to/dashboard?linkedin=synthetic-person-one",
+  appUrl: "https://scouty.to/dashboard/analytics/linkedin?linkedin=synthetic-person-one",
 };
 
 export const SAMPLES: readonly UiState[] = [
@@ -75,7 +75,7 @@ export const SAMPLES: readonly UiState[] = [
   // Extension coach v1 (docs/FEATURES-v0.2.md): 28 to 30.
   { kind: "insights", workspace, panel: false, coach: SAMPLE_COACH },
   { kind: "quickChecking", workspace },
-  { kind: "quickResult", workspace, capturesLeft: 38, fit: { level: "strong", reason: "Leads sales at a software company.", matches: ["Leads a team of eight sales reps"] } },
+  { kind: "quickResult", workspace, capturesLeft: 38, fit: { level: "strong", reason: "Leads sales at a software company.", matches: ["Leads a team of eight sales reps"] }, why: null, person: { name: "Avery Example", headline: "Head of Sales at Example Software" } },
 ];
 
 /**
@@ -93,4 +93,12 @@ export const OVERLAY_SAMPLES: readonly UiState[] = [
   SAMPLES[7]!,
   { kind: "capturing", section: "experience", count: 0, cap: 0, loading: true, minutesLeft: 2, workspace, steps: [{ section: "profile", status: "done" }, { section: "experience", status: "current" }, { section: "skills", status: "waiting" }, { section: "posts", status: "waiting" }] },
   SAMPLES[8]!, SAMPLES[9]!, SAMPLES[10]!, SAMPLES[12]!, SAMPLES[15]!, SAMPLES[25]!,
+];
+
+/** The quick check's answers without a judgement (2026-12-19): no offer known, nothing on the page. */
+export const QUICK_ANSWER_SAMPLES: UiState[] = [
+  { kind: "quickResult", workspace, capturesLeft: 38, why: "noOffer", person: { name: "Avery Example", headline: "Head of Sales at Example Software" },
+    fit: { level: "unclear", reason: "Scouty doesn't know your offer yet. Add your website in Scouty, then check again.", matches: [] } },
+  { kind: "quickResult", workspace, capturesLeft: 38, why: "emptyProfile", person: { name: "Avery Example", headline: null },
+    fit: { level: "unclear", reason: "Too little on this profile to tell.", matches: [] } },
 ];

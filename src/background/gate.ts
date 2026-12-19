@@ -1,5 +1,6 @@
 // The background's message gate: who may ask for what. Kept apart from index.ts so it can be tested
 // with fakes; index.ts wires it to the real controller and screens.
+import { API_ORIGIN } from "../config";
 import { ext } from "../ext";
 import type { Message, UiAction } from "../messages";
 import type { UiState } from "../ui/state";
@@ -11,9 +12,11 @@ export const OVERLAY_ACTIONS: readonly UiAction[] = [
   "stop", "dismiss", "openAnalysis", "retryNow", "captureAgain", "capture", "connect", "openScouty", "openStore",
   // Extension coach v1 (docs/FEATURES-v0.2.md): the plan panel next to the profile.
   "showResults", "hidePanel", "startPlan",
+  // The panel's header: feedback by email (src/background/feedback.ts).
+  "sendFeedback",
 ];
 
-export type Sender = { id?: string; url?: string; tab?: { id?: number } };
+export type Sender = { id?: string; url?: string; tab?: { id?: number }; frameId?: number };
 
 export type GateDeps = {
   controller: Pick<CaptureController, "current" | "retryIfDue" | "readerHello" | "readerProgress" | "readerResult">;
@@ -25,9 +28,23 @@ export type GateDeps = {
   /** The tab that shows the plan panel (extension coach v1), if any. Its overlay may ask too. */
   panelTab?: () => Promise<number | null>;
   overlayState: (state: CaptureState, tabId: number) => Promise<UiState | null>;
-  popupState: (tabId: number | null, settings: boolean) => Promise<unknown>;
+  popupState: (tabId: number | null, settings: boolean, opening: boolean) => Promise<unknown>;
   act: (action: UiAction, tabId: number | null) => Promise<void>;
+  /** The popup's feedback form (src/background/feedback.ts). */
+  sendFeedback?: (input: { kind: "feedback" | "problem"; message: string; screen: string | null; requestId: string }) => Promise<unknown>;
+  /** Scouty's own page said a profile's plan changed (src/app-bridge). */
+  appPlanChanged?: (profileKey: string) => Promise<void>;
 };
+
+/** True for the top frame of a tab on the Scouty app's origin (where app-bridge.js is injected). */
+export function fromScoutyPage(sender: Sender): boolean {
+  if (sender.tab?.id === undefined || (sender.frameId !== undefined && sender.frameId !== 0) || typeof sender.url !== "string") return false;
+  try {
+    return new URL(sender.url).origin === API_ORIGIN;
+  } catch {
+    return false;
+  }
+}
 
 /** Answers one runtime message, or null when the sender may not ask for it. */
 export function createGate(deps: GateDeps): (message: Message, sender: Sender) => Promise<unknown> {
@@ -60,7 +77,7 @@ export function createGate(deps: GateDeps): (message: Message, sender: Sender) =
       }
       case "ui:getState":
         if (!fromPage) return null;
-        return deps.popupState(message.tabId, message.settings);
+        return deps.popupState(message.tabId, message.settings, message.opening === true);
       case "ui:action": {
         if (!fromPage) {
           if (senderTab === null || !OVERLAY_ACTIONS.includes(message.action)) return null;
@@ -71,6 +88,14 @@ export function createGate(deps: GateDeps): (message: Message, sender: Sender) =
         await deps.act(message.action, message.tabId);
         return null;
       }
+      case "feedback:send":
+        if (!fromPage || !deps.sendFeedback) return null;
+        return deps.sendFeedback({ kind: message.kind, message: message.message, screen: message.screen, requestId: message.requestId });
+      case "app:planChanged":
+        // Only Scouty's own page may say so; it carries a profile key and nothing else.
+        if (fromPage || !fromScoutyPage(sender) || !deps.appPlanChanged || typeof message.profileKey !== "string" || message.profileKey.length > 200) return null;
+        await deps.appPlanChanged(message.profileKey);
+        return null;
       default: return null;
     }
   };

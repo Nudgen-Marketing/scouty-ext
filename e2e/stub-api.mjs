@@ -64,7 +64,7 @@ export function createStubApi(options = {}) {
     captureTtlMs: options.captureTtlMs ?? 20 * 60_000,
     freshMs: 7 * 24 * 3600_000,
     // The app page named for a profile (path and query), after finalize and in a { recent } answer.
-    appPath: options.appPath ?? ((profileKey) => `/dashboard?linkedin=${encodeURIComponent(profileKey)}`),
+    appPath: options.appPath ?? ((profileKey) => `/dashboard/analytics/linkedin?linkedin=${encodeURIComponent(profileKey)}`),
     // Servers before `recent.appUrl` was added leave it out.
     recentAppUrl: options.recentAppUrl ?? true,
     user: { name: "Synthetic Tester", email: "tester@example.invalid" },
@@ -82,6 +82,12 @@ export function createStubApi(options = {}) {
     requests: [],
     /** Fault switches: { match: RegExp, times, kind: "503" | "500" | "502" | "504" | "drop" | "429" | "429-long" | "401" | "disabled" | "lose-answer" } */
     faults: [],
+    /** Answer delays over HTTP, as a distant server would answer: { match: RegExp (on "METHOD path"), ms }. */
+    latency: [],
+    /** Messages from the extension's Send feedback / Report a problem, once per Idempotency-Key. */
+    feedback: [],
+    /** False: the workspace has no offer the quick check can compare with (no campaign, no website). */
+    offer: options.offer ?? true,
   };
 
   const json = (status, body, headers = {}) => ({
@@ -455,7 +461,26 @@ export function createStubApi(options = {}) {
     const p = body.profile;
     if (!p || typeof p !== "object" || !Array.isArray(p.sections) || p.sections.length > LIMITS.maxProfileSections) return error(400, "Invalid profile.", "LINKEDIN_INVALID_PAYLOAD");
     if (state.suppressed.has(profileKey)) return error(404, "This profile is not available in Scouty.", "LINKEDIN_PROFILE_UNAVAILABLE");
-    return json(200, { fit: syntheticFit(p) });
+    // As the app (quick-fit.ts): no offer known, or nothing on the page, answers without judging and says why.
+    if (!state.offer) return json(200, { fit: { level: "unclear", reason: "Scouty doesn't know your offer yet. Add your website in Scouty, then check again.", matches: [] }, why: "noOffer" });
+    if (!p.headline && p.sections.length === 0) return json(200, { fit: { level: "unclear", reason: "Too little on this profile to tell.", matches: [] }, why: "emptyProfile" });
+    return json(200, { fit: syntheticFit(p), why: null });
+  }
+
+  /** As the app's POST /api/linkedin/ext/feedback (2026-12-19): kept once per key; 1 to 2,000 characters. */
+  function feedback(headers, bytes) {
+    const key = headers["idempotency-key"] ?? "";
+    if (!/^[A-Za-z0-9._:-]{8,200}$/.test(key)) return error(400, "An Idempotency-Key header is required.", "LINKEDIN_INVALID_PAYLOAD");
+    let body;
+    try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return error(400, "The message could not be read.", "LINKEDIN_INVALID_PAYLOAD"); }
+    const message = typeof body?.message === "string" ? body.message.trim() : "";
+    const keys = Object.keys(body ?? {}).sort().join(",");
+    if (keys !== "browser,kind,message,screen" || !["feedback", "problem"].includes(body.kind) || !message || Array.from(message).length > 2000
+      || !["chrome", "edge", "firefox"].includes(body.browser) || !(body.screen === null || /^[A-Za-z]{1,40}$/.test(body.screen))) {
+      return error(400, "The message could not be read.", "LINKEDIN_INVALID_PAYLOAD");
+    }
+    if (!state.feedback.some((item) => item.key === key)) state.feedback.push({ key, kind: body.kind, message, browser: body.browser, screen: body.screen, version: headers["x-scouty-extension-version"] ?? null });
+    return json(200, { received: true, replyTo: state.user.email });
   }
 
   function route(method, url, headers, bytes) {
@@ -477,6 +502,7 @@ export function createStubApi(options = {}) {
     if (method === "POST" && path === "/api/linkedin/ext/captures") return createCapture(headers, bytes);
     if (method === "POST" && path === "/api/linkedin/ext/coach") return coach(bytes);
     if (method === "POST" && path === "/api/linkedin/ext/quick-check") return quickCheck(bytes);
+    if (method === "POST" && path === "/api/linkedin/ext/feedback") return feedback(headers, bytes);
     const match = /^\/api\/linkedin\/ext\/captures\/([A-Za-z0-9_-]+)(?:\/(sections|finalize)(?:\/([a-z]+))?)?$/.exec(path);
     if (!match) return error(404, "Not found.");
     const owned = ownedCapture(match[1], headers);
@@ -531,9 +557,13 @@ export function createStubApi(options = {}) {
       req.on("end", () => {
         const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(", ") : (v ?? "")]));
         const response = api.handle({ method: req.method ?? "GET", url: req.url ?? "/", headers, body: new Uint8Array(Buffer.concat(chunks)) });
-        if (response === "drop") return void req.socket.destroy();
-        res.writeHead(response.status, response.headers);
-        res.end(response.body ?? undefined);
+        const line = `${req.method ?? "GET"} ${new URL(req.url ?? "/", origin).pathname}`;
+        const delay = state.latency.find((entry) => entry.match.test(line))?.ms ?? 0;
+        setTimeout(() => {
+          if (response === "drop") return void req.socket.destroy();
+          res.writeHead(response.status, response.headers);
+          res.end(response.body ?? undefined);
+        }, delay);
       });
     });
     return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
@@ -548,6 +578,8 @@ export function createStubApi(options = {}) {
     revokeAll() { for (const grant of state.grants.values()) grant.revoked = true; },
     fail(match, kind, times = 1) { state.faults.push({ match, kind, times }); },
     clearFaults() { state.faults.length = 0; },
+    /** Answers requests matching `match` ("METHOD /path") only after `ms`, as a distant server would. */
+    slow(match, ms) { state.latency.push({ match, ms }); },
     /** A fetch() that talks to this stub in-process, for tests. */
     fetch: async (url, init = {}) => {
       const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));

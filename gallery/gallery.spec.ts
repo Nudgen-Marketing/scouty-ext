@@ -1,5 +1,5 @@
 // Opens the built gallery in Chromium and checks every state, in both themes, with real layout:
-// axe (including colour contrast), a measured text contrast of WCAG AA, and the 360 × 560 limit.
+// axe (including colour contrast), a measured text contrast of WCAG AA, and the popup's sizes (560 or 800 × 600 at most).
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,6 +15,9 @@ async function open(page: Page): Promise<void> {
 
 test("shows all 30 states in both themes, plus the overlay", async ({ page }) => {
   await open(page);
+  await expect(page.locator("[data-frame='popup-feedback']")).toHaveCount(10);
+  await expect(page.locator("[data-frame='popup-quick']")).toHaveCount(4);
+  await expect(page.locator("[data-frame='popup-quick'][data-state='quick-noOffer'][data-theme='light'] [data-action='addWebsite']")).toHaveText("Add your website in Scouty");
   await expect(page.locator("[data-frame='popup']")).toHaveCount(60);
   await expect(page.locator("[data-frame='popup'][data-theme='dark']")).toHaveCount(30);
   const kinds = await page.locator("[data-frame='popup'][data-theme='light']").evaluateAll((els) => els.map((el) => el.getAttribute("data-state")));
@@ -118,7 +121,7 @@ test("every piece of text meets WCAG AA contrast in both themes", async ({ page 
   expect(findings).toEqual([]);
 });
 
-test("no state is larger than the 360 × 560 popup, and no overlay is wider than 320", async ({ page }) => {
+test("every popup state is 560 px wide (the plan screen 800) and at most 600 tall, and every capture card is 380 px wide", async ({ page }) => {
   await open(page);
   const sizes = await page.locator("[data-frame='popup'], [data-frame='popup-off-profile']").evaluateAll((frames) => frames.map((frame) => {
     const view = frame.querySelector("[data-view]") as HTMLElement;
@@ -126,11 +129,13 @@ test("no state is larger than the 360 × 560 popup, and no overlay is wider than
   }));
   expect(sizes).toHaveLength(66);
   for (const size of sizes) {
-    expect(size.width, size.state).toBe(360);
-    expect(size.scrollWidth, size.state).toBeLessThanOrEqual(360);
-    // The insights screen (insights v1) holds a whole plan: it scrolls inside the 560 px popup.
-    if (size.kind === "insights") expect(size.height, size.state).toBeLessThanOrEqual(560);
-    else expect(size.content, size.state).toBeLessThanOrEqual(560);
+    // Redesign 2026-12-17: a plan in two columns, 800 px (the widest a browser shows); every other screen one column, 560 px.
+    const width = size.kind === "insights" ? 800 : 560;
+    expect(size.width, size.state).toBe(width);
+    expect(size.scrollWidth, size.state).toBeLessThanOrEqual(width);
+    // The plan screen holds a whole plan: it scrolls inside the 600 px popup.
+    if (size.kind === "insights") expect(size.height, size.state).toBeLessThanOrEqual(600);
+    else expect(size.content, size.state).toBeLessThanOrEqual(600);
   }
   const cards = await page.locator("[data-frame='overlay']").evaluateAll((frames) => frames.map((frame) => {
     const card = frame.querySelector("scouty-capture-overlay")!.shadowRoot!.querySelector(".card")!.getBoundingClientRect();
@@ -138,7 +143,7 @@ test("no state is larger than the 360 × 560 popup, and no overlay is wider than
     return { width: card.width, left: card.left - box.left, bottom: box.bottom - card.bottom, height: card.height };
   }));
   for (const card of cards) {
-    expect(card.width).toBe(320);
+    expect(card.width).toBe(380);
     expect(Math.round(card.left)).toBe(17); // 16 px margin inside the 1 px frame border
     expect(Math.round(card.bottom)).toBe(17);
     expect(card.height).toBeLessThanOrEqual(400);

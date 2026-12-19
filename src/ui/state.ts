@@ -1,6 +1,6 @@
 // The state every screen is drawn from. Plain data: built in the background, drawn by the popup
 // (React) and the in-page overlay (plain DOM) through the same viewFor().
-import type { CoachView, Fit } from "../insights-protocol";
+import type { CoachView, Fit, QuickWhy } from "../insights-protocol";
 import type { Counts, ManifestReason, SectionName, SectionState } from "../protocol";
 
 export type SectionLine = { section: SectionName; state: SectionState; reason: ManifestReason | null; count: number | null; degraded?: boolean };
@@ -56,11 +56,11 @@ type UiScreen =
    * in the tab, drawn in the popup and next to the profile on LinkedIn. panel: it is shown on the
    * page right now. startFailed: asking the app to write the plan did not go through.
    */
-  | { kind: "insights"; workspace: string; coach: CoachView; panel: boolean; startFailed?: boolean }
+  | { kind: "insights"; workspace: string; coach: CoachView; panel: boolean; startFailed?: boolean; capturesLeft?: number | null; updating?: boolean }
   /** 29: the quick check reads the top of the profile page and asks Scouty for the fit. */
   | { kind: "quickChecking"; workspace: string }
   /** 30: the quick check's answer, before any capture. */
-  | { kind: "quickResult"; workspace: string; fit: Fit; capturesLeft: number | null };
+  | { kind: "quickResult"; workspace: string; fit: Fit; capturesLeft: number | null; why?: QuickWhy | null; person?: { name: string | null; headline: string | null } | null };
 
 export type UiKind = UiScreen["kind"];
 

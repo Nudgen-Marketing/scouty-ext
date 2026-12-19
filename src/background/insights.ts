@@ -12,8 +12,10 @@ export const ANALYZING_TTL_MS = 4_000;
 /**
  * A plan kept longer than this is still shown at once, and the app is asked again in the background:
  * a step ticked or a text edited in the app reaches the popup and the panel within seconds, not a minute.
+ * A plan kept longer than READY_TTL_MS too: it is never waited for (the popup opens at once), only
+ * replaced when the app's answer differs.
  */
-export const REVALIDATE_MS = 5_000;
+export const REVALIDATE_MS = 3_000;
 /** "Never captured" is believed for this long: a capture made meanwhile clears it (forget). */
 export const MISS_TTL_MS = 30_000;
 /** At most this many profiles are kept. */
@@ -34,6 +36,19 @@ export function createInsights(deps: InsightsDeps) {
     const value = await deps.store.get(INSIGHTS_KEY);
     return value && typeof value === "object" ? (value as Record<string, InsightsEntry>) : {};
   }
+  /**
+   * Per profile: the last ask started, the last ask whose answer was kept, and how many times the
+   * entry was written otherwise (start, an ask with nothing usable kept, forget). An answer is kept
+   * only if no later ask's answer was kept first and nothing was written otherwise since it was asked.
+   */
+  const order = new Map<string, { started: number; applied: number; writes: number }>();
+  const orderOf = (profileKey: string) => {
+    let entry = order.get(profileKey);
+    if (!entry) order.set(profileKey, (entry = { started: 0, applied: 0, writes: 0 }));
+    return entry;
+  };
+  /** Profiles Scouty said changed (a step ticked there): the ask that must answer before the kept plan is current again. */
+  const changedAt = new Map<string, number>();
   async function put(profileKey: string, entry: InsightsEntry | null): Promise<void> {
     const map = await all();
     if (entry) map[profileKey] = entry;
@@ -55,25 +70,72 @@ export function createInsights(deps: InsightsDeps) {
     }
   }
 
+  /** The latest ask under way per profile, and every ask under way (for settled). */
   const refreshing = new Map<string, Promise<void>>();
-  /** Asks the app again for a kept plan, after showing it; a newer write meanwhile (start) wins. */
-  function revalidate(profileKey: string, linkedinUrl: string, kept: InsightsEntry): void {
-    if (refreshing.has(profileKey)) return;
+  const underWay = new Set<Promise<void>>();
+  /**
+   * Asks the app again for a kept plan, after showing it. Without `again`, an ask already under way
+   * is shared. With it (the popup opening, the tab back in front, Scouty saying a step was ticked), a
+   * new ask starts at once: one under way may have been answered before the change. The newest answer
+   * wins; a write meanwhile from elsewhere (start) wins over both.
+   */
+  function revalidate(profileKey: string, linkedinUrl: string, again: boolean): Promise<void> {
+    const running = refreshing.get(profileKey);
+    if (running && !again) return running;
+    const turn = orderOf(profileKey);
+    const mine = ++turn.started;
+    const writes = turn.writes;
     const done = (async () => {
       const coach = await ask(linkedinUrl, false);
-      if (coach === undefined) return;
+      if (coach === undefined) {
+        // No answer (offline, a fault): the kept plan stays, and no longer says it is being updated.
+        const mark = changedAt.get(profileKey);
+        if (mark !== undefined && mark <= mine && mine === turn.started) {
+          changedAt.delete(profileKey);
+          deps.changed?.();
+        }
+        return;
+      }
       const latest = (await all())[profileKey];
-      if (!latest || latest.at !== kept.at) return;
+      if (!latest || turn.writes !== writes || mine < turn.applied) return;
+      turn.applied = mine;
       await put(profileKey, { at: deps.now(), coach });
-      if (JSON.stringify(coach) !== JSON.stringify(kept.coach)) deps.changed?.();
-    })().catch(() => undefined).finally(() => refreshing.delete(profileKey));
+      // Asked after Scouty's notice: the plan is current again (its "Updating…" goes).
+      const mark = changedAt.get(profileKey);
+      const caughtUp = mark !== undefined && mark <= mine;
+      if (caughtUp) changedAt.delete(profileKey);
+      if (JSON.stringify(coach) !== JSON.stringify(latest.coach) || caughtUp) deps.changed?.();
+    })().catch(() => undefined).finally(() => {
+      underWay.delete(done);
+      if (refreshing.get(profileKey) === done) refreshing.delete(profileKey);
+    });
     refreshing.set(profileKey, done);
+    underWay.add(done);
+    return done;
   }
 
   return {
     /** Resolves once the background asks under way are over (for tests). */
     async settled(): Promise<void> {
-      await Promise.all([...refreshing.values()]);
+      while (underWay.size > 0) await Promise.all([...underWay]);
+    },
+
+    /**
+     * Scouty says the profile's plan changed (a step ticked or a text edited there, app-bridge.ts): a
+     * kept plan is asked for again at once and is shown as being updated until that answer is in.
+     * Nothing kept, nothing to do: the next look asks the app anyway.
+     */
+    async changedInScouty(profileKey: string, linkedinUrl: string): Promise<void> {
+      const kept = (await all())[profileKey];
+      if (!kept?.coach) return;
+      changedAt.set(profileKey, orderOf(profileKey).started + 1);
+      deps.changed?.();
+      await revalidate(profileKey, linkedinUrl, true);
+    },
+
+    /** True while Scouty said the plan changed and its new answer is not in yet. */
+    updating(profileKey: string): boolean {
+      return changedAt.has(profileKey);
     },
 
     /** What is kept for the profile, without asking the app. */
@@ -87,15 +149,28 @@ export function createInsights(deps: InsightsDeps) {
      * the app cannot be asked (offline, a fault, an app without these routes) the kept answer is
      * used, however old; with none, null (the popup then shows Capture as in 0.1).
      */
-    async get(profileKey: string, linkedinUrl: string, options: { fresh?: boolean } = {}): Promise<InsightsEntry | null> {
+    async get(profileKey: string, linkedinUrl: string, options: GetOptions = {}): Promise<InsightsEntry | null> {
       const kept = (await all())[profileKey] ?? null;
-      if (kept && !options.fresh && deps.now() - kept.at < ttl(kept)) {
-        if (kept.coach && !runInFlight(kept.coach) && deps.now() - kept.at >= REVALIDATE_MS) revalidate(profileKey, linkedinUrl, kept);
+      const settledPlan = Boolean(kept?.coach) && !runInFlight(kept!.coach!);
+      // A kept answer within its time, or a kept plan (not being written) of any age, is shown at once;
+      // a plan is asked for again once older than REVALIDATE_MS, or whenever the caller says so.
+      if (kept && !options.fresh && (deps.now() - kept.at < ttl(kept) || settledPlan)) {
+        if (settledPlan && (options.recheck || deps.now() - kept.at >= REVALIDATE_MS)) {
+          const asked = revalidate(profileKey, linkedinUrl, options.recheck === true);
+          // The popup just opened: the app's answer is worth a short wait, so the steps done are right
+          // at first sight; a slow app does not hold the popup longer than waitMs.
+          if (options.waitMs) {
+            await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, options.waitMs))]);
+            return (await all())[profileKey] ?? kept;
+          }
+        }
         return kept;
       }
       const coach = await ask(linkedinUrl, false);
       if (coach === undefined) return kept;
       const entry: InsightsEntry = { at: deps.now(), coach };
+      orderOf(profileKey).writes++;
+      changedAt.delete(profileKey);
       await put(profileKey, entry);
       return entry;
     },
@@ -108,20 +183,32 @@ export function createInsights(deps: InsightsDeps) {
     async start(profileKey: string, linkedinUrl: string): Promise<InsightsEntry | null> {
       const coach = await ask(linkedinUrl, true);
       const kept = (await all())[profileKey] ?? null;
+      orderOf(profileKey).writes++;
       if (coach === undefined) {
         if (kept) await put(profileKey, { ...kept, startFailed: true });
         return kept ? { ...kept, startFailed: true } : null;
       }
       const entry: InsightsEntry = { at: deps.now(), coach };
+      changedAt.delete(profileKey);
       await put(profileKey, entry);
       return entry;
     },
 
     /** After a capture of the profile: the next ask goes to the app. */
     async forget(profileKey: string): Promise<void> {
+      orderOf(profileKey).writes++;
+      changedAt.delete(profileKey);
       await put(profileKey, null);
     },
   };
 }
 
 export type Insights = ReturnType<typeof createInsights>;
+
+/**
+ * fresh: ask the app, whatever is kept. recheck: ask again in the background at once, even if the
+ * kept plan is newer than REVALIDATE_MS or an ask is under way (the popup opening, a profile's tab
+ * coming back into view). waitMs: wait that long at most for that answer before showing the kept plan
+ * (no caller waits since 2026-12-19: the popup shows the kept plan at once and is redrawn).
+ */
+export type GetOptions = { fresh?: boolean; recheck?: boolean; waitMs?: number };

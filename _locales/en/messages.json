@@ -464,5 +464,149 @@
   },
   "noAllowance": {
     "message": "No plans left for now. Try again later."
+  },
+  "planLabel": {
+    "message": "Plan",
+    "description": "Popup, plan screen: the heading of the plan card, before a tag with the steps done."
+  },
+  "planDone": {
+    "message": "$1 of $2 done",
+    "description": "Popup, plan screen: the tag beside the plan's heading. $1: steps done, $2: all the steps."
+  },
+  "feedbackButton": {
+    "message": "Send feedback",
+    "description": "Header button (icon only, this is its accessible name and tooltip): opens an email to the Scouty team."
+  },
+  "reportButton": {
+    "message": "Report a problem",
+    "description": "Header button (icon only, this is its accessible name and tooltip): opens an email to the Scouty team about a problem."
+  },
+  "minimizeButton": {
+    "message": "Make smaller",
+    "description": "Plan panel header button (icon only, this is its accessible name and tooltip): shrinks the panel to a small card with the next step, so the profile is clear."
+  },
+  "expandButton": {
+    "message": "Show the whole plan",
+    "description": "Small plan card button (icon only, this is its accessible name and tooltip): opens the whole plan panel again."
+  },
+  "planUpdating": {
+    "message": "Updating…",
+    "description": "Popup and panel, plan screen: the tag beside the plan's heading while Scouty's newer answer is on its way (a step was just ticked in Scouty)."
+  },
+  "feedbackTitle": {
+    "message": "Send feedback",
+    "description": "Feedback form (popup or its own tab): the title when opened from the Send feedback button."
+  },
+  "problemTitle": {
+    "message": "Report a problem",
+    "description": "Feedback form: the title when opened from the Report a problem button."
+  },
+  "feedbackIntro": {
+    "message": "Tell the Scouty team what works, what doesn't, or what you'd like next.",
+    "description": "Feedback form, under the title (Send feedback)."
+  },
+  "problemIntro": {
+    "message": "Tell us what happened and what you expected. The more detail, the faster we can fix it.",
+    "description": "Feedback form, under the title (Report a problem)."
+  },
+  "feedbackLabel": {
+    "message": "Your message",
+    "description": "Feedback form: the label of the text box."
+  },
+  "feedbackPlaceholder": {
+    "message": "Write your message here",
+    "description": "Feedback form: the empty text box (Send feedback)."
+  },
+  "problemPlaceholder": {
+    "message": "What were you doing, and what went wrong?",
+    "description": "Feedback form: the empty text box (Report a problem)."
+  },
+  "feedbackCount": {
+    "message": "$1 / $2",
+    "description": "Feedback form: characters written and the most allowed. $1: written, $2: the limit."
+  },
+  "feedbackAbout": {
+    "message": "Sent with your Scouty account, so the team can reply by email. Also sent: the extension's version, your browser and the screen you were on. Nothing from the profiles you visit.",
+    "description": "Feedback form: what is sent with the message, under the text box."
+  },
+  "feedbackSend": {
+    "message": "Send",
+    "description": "Feedback form: the button that sends the message."
+  },
+  "feedbackSending": {
+    "message": "Sending…",
+    "description": "Feedback form: the Send button while the message is being sent."
+  },
+  "feedbackCancel": {
+    "message": "Cancel",
+    "description": "Feedback form: closes the form without sending."
+  },
+  "feedbackSentTitle": {
+    "message": "Thank you, it's sent",
+    "description": "Feedback form, after sending: the title."
+  },
+  "feedbackSentTo": {
+    "message": "The Scouty team reads every message and replies to $1.",
+    "description": "Feedback form, after sending. $1: the email address of the user's Scouty account."
+  },
+  "feedbackSentBody": {
+    "message": "The Scouty team reads every message and replies by email.",
+    "description": "Feedback form, after sending, when the account's address is not known."
+  },
+  "feedbackDone": {
+    "message": "Done",
+    "description": "Feedback form, after sending: closes the form."
+  },
+  "feedbackOffline": {
+    "message": "You seem to be offline. Your message is kept here: try again once you're back online.",
+    "description": "Feedback form: the message could not be sent (no connection)."
+  },
+  "feedbackSignedOut": {
+    "message": "Connect Scouty to send from here, or write to $1.",
+    "description": "Feedback form: the extension is not connected to Scouty. $1: the team's email address."
+  },
+  "feedbackTooMany": {
+    "message": "That's a lot of messages in a short time. Try again in a few minutes, or write to $1.",
+    "description": "Feedback form: the app's limit on messages was reached. $1: the team's email address."
+  },
+  "feedbackNotReady": {
+    "message": "Scouty can't take messages from here yet. Please write to $1.",
+    "description": "Feedback form: this Scouty app has no feedback route (an older app). $1: the team's email address."
+  },
+  "feedbackFailed": {
+    "message": "It didn't go through. Try again, or write to $1.",
+    "description": "Feedback form: any other failure. $1: the team's email address."
+  },
+  "feedbackTryAgain": {
+    "message": "Try again",
+    "description": "Feedback form: sends the same message again after a failure."
+  },
+  "feedbackCopyAddress": {
+    "message": "Copy address",
+    "description": "Feedback form: copies the team's email address."
+  },
+  "feedbackCopyMessage": {
+    "message": "Copy my message",
+    "description": "Feedback form: copies the user's message, to paste into an email."
+  },
+  "quickNoOfferBody": {
+    "message": "Scouty read this profile, but it doesn't know what you sell yet, so it can't judge the fit.",
+    "description": "Quick check answer when Scouty knows no offer for the workspace (no campaign, no confirmed website). The person's name is the title above."
+  },
+  "quickNoOfferHint": {
+    "message": "Add your website in Scouty once, then check again. Capturing works without it.",
+    "description": "Quick check answer without an offer: what to do."
+  },
+  "quickEmptyBody": {
+    "message": "There is too little at the top of this profile to judge. A capture reads the whole profile.",
+    "description": "Quick check answer when the top of the profile had nothing to judge."
+  },
+  "actionAddWebsite": {
+    "message": "Add your website in Scouty",
+    "description": "Quick check without an offer: opens Scouty where the user adds their website."
+  },
+  "actionCheckAgain": {
+    "message": "Check again",
+    "description": "Quick check without an offer: runs the quick check again (after adding the website)."
   }
 }

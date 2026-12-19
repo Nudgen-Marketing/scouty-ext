@@ -3,7 +3,7 @@
 // the app answers how well the person fits the user's offer (campaignFit's levels). No capture is made and nothing else is read. At most one
 // quick check at a time, and never while a capture runs (the caller checks).
 import { BROWSER, LINKEDIN_ORIGIN } from "../config";
-import { validateFit, type Fit } from "../insights-protocol";
+import { quickWhyOf, validateFit, type Fit, type QuickWhy } from "../insights-protocol";
 import type { ProfileContent } from "../protocol";
 import type { ReaderArgs, ReaderResult } from "../messages";
 import { profileFromUrl } from "../profile-key";
@@ -35,7 +35,8 @@ export const QUICK_TIMEOUT_MS = 60_000;
 
 export type QuickState =
   | { phase: "reading" | "checking"; tabId: number; profileKey: string; url: string; startedAt: number }
-  | { phase: "done"; tabId: number; profileKey: string; fit: Fit }
+  /** person: the name and headline just read (shown with the answer, so it is plain what was read). */
+  | { phase: "done"; tabId: number; profileKey: string; fit: Fit; why?: QuickWhy | null; person?: { name: string | null; headline: string | null } }
   | { phase: "failed"; tabId: number; profileKey: string };
 
 type Store = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; remove(key: string): Promise<void> };
@@ -116,7 +117,10 @@ export function createQuickCheck(deps: QuickDeps) {
         // The user may have dismissed it meanwhile: only a check still under way is answered.
         const now = await load();
         if (now?.phase === "checking" && now.tabId === state.tabId && now.profileKey === state.profileKey) {
-          await save({ phase: "done", tabId: state.tabId, profileKey: state.profileKey, fit: checked.value });
+          await save({
+            phase: "done", tabId: state.tabId, profileKey: state.profileKey, fit: checked.value, why: quickWhyOf(answer),
+            person: { name: profile.name?.trim() || null, headline: profile.headline?.trim() || null },
+          });
         }
       } catch {
         const now = await load();

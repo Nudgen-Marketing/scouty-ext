@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as auth from "../../src/background/auth";
 import { EXPIRED } from "../../src/background/session";
-import { captureTarget, giveConsent, minutesLeft, popupUi, startCapture, targetIsProfile, type UiContext } from "../../src/background/ui-state";
+import { SAMPLE_COACH } from "../../gallery/samples";
+import type { Insights } from "../../src/background/insights";
+import { captureTarget, forgetSessionInfo, giveConsent, minutesLeft, popupUi, sessionInfo, startCapture, targetIsProfile, type UiContext } from "../../src/background/ui-state";
 import { fake, installFakeExt } from "../helpers/fake-ext";
 import { PROFILE_URL, rig, TAB, type Rig } from "../helpers/session";
 import { unwire } from "../helpers/stub";
@@ -73,6 +75,18 @@ describe("popup state", () => {
     expect(fake.local.data.get("consent.v1")).toBe(true);
   });
 
+  it("a profile the app knows shows its plan screen, with the captures left today (the popup's two-column screen)", async () => {
+    const r = await rig();
+    grant();
+    await giveConsent();
+    let updating = false;
+    const insights = { get: async () => ({ coach: SAMPLE_COACH }), updating: () => updating } as unknown as Insights;
+    expect(await popupUi({ ...ctx(r), insights }, on)).toEqual({ kind: "insights", workspace: "Synthetic Workspace", coach: SAMPLE_COACH, panel: false, capturesLeft: 40 });
+    // Scouty said the plan changed and its answer is not in yet (2026-12-19): the screen says it is updating.
+    updating = true;
+    expect(await popupUi({ ...ctx(r), insights }, on)).toMatchObject({ kind: "insights", updating: true });
+  });
+
   it("settings, a running capture, and a capture running in another tab", async () => {
     const r = await rig();
     grant();
@@ -94,6 +108,37 @@ describe("popup state", () => {
     grant();
     r.stub.state.available = false;
     expect(await popupUi(ctx(r), on)).toEqual({ kind: "notAvailable" });
+  });
+
+  it("opens without waiting on the session: kept info up to 10 minutes old is shown and asked for again; no longer available meanwhile, nothing kept is shown", async () => {
+    const r = await rig();
+    grant();
+    const asks = (): number => r.stub.state.requests.filter((q) => q.path.endsWith("/session")).length;
+    await sessionInfo(ctx(r));
+    const first = asks();
+    r.clock.now += 30_000;
+    await sessionInfo(ctx(r));
+    expect(asks()).toBe(first);
+    // Older than a minute: shown at once, asked for again in the background.
+    r.clock.now += 5 * 60_000;
+    r.stub.state.workspace = { ...r.stub.state.workspace, name: "Renamed Workspace" };
+    const shown = await sessionInfo(ctx(r));
+    expect(shown && "workspace" in shown ? shown.workspace.name : null).toBe("Synthetic Workspace");
+    await vi.waitFor(() => expect(asks()).toBe(first + 1));
+    await vi.waitFor(async () => { const next = await sessionInfo(ctx(r)); expect(next && "workspace" in next ? next.workspace.name : null).toBe("Renamed Workspace"); });
+    // Signed out on the server: the background ask clears what was kept; the next look says signed out.
+    r.clock.now += 5 * 60_000;
+    r.stub.state.available = false;
+    await sessionInfo(ctx(r));
+    await vi.waitFor(async () => expect(await sessionInfo(ctx(r))).toEqual({ kind: "notAvailable" }));
+  });
+
+  it("forgetting the session (disconnect, another workspace) forgets the kept plans too", async () => {
+    fake.session.data.set("coach.v1", { someone: { at: 1, coach: null } });
+    fake.session.data.set("session.info", { at: 1, data: {} });
+    await forgetSessionInfo();
+    expect(fake.session.data.has("coach.v1")).toBe(false);
+    expect(fake.session.data.has("session.info")).toBe(false);
   });
 
   it("27 expired: Capture can start only when the popup's tab is a LinkedIn profile (no dead button)", async () => {

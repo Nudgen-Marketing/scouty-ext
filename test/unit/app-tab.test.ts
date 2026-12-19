@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { appUrl, chooseAppTab, openAppPage, recentAppUrl } from "../../src/background/app-tab";
+import { appUrl, chooseAppTab, openAppPage, planAppUrl, profileAppUrl, recentAppUrl } from "../../src/background/app-tab";
 import { fake, type FakeTab } from "../helpers/fake-ext";
 
 const SCOUTY = "https://scouty.to/*";
@@ -140,10 +140,20 @@ describe("the app page to open", () => {
     expect(recentAppUrl({ url: PROFILE, appUrl: CAMPAIGN })).toBe(CAMPAIGN);
   });
 
-  it("after a recent capture without recent.appUrl, or with one off the Scouty origin: the dashboard for that profile", () => {
-    const fallback = "https://scouty.to/dashboard?linkedin=synthetic-person-one";
+  it("after a recent capture without recent.appUrl, or with one off the Scouty origin: that profile's sheet on the LinkedIn page", () => {
+    const fallback = "https://scouty.to/dashboard/analytics/linkedin?linkedin=synthetic-person-one";
     expect(recentAppUrl({ url: PROFILE })).toBe(fallback);
     expect(recentAppUrl({ url: PROFILE, appUrl: "https://example.org/dashboard/p/campaigns/c" })).toBe(fallback);
     expect(recentAppUrl({ url: "https://example.org/not-a-profile" })).toBe("https://scouty.to/");
+  });
+
+  it("from the plan (popup or panel): the page the app named for the profile, else its sheet on the LinkedIn page, off a profile the home", () => {
+    const named = "https://scouty.to/dashboard/analytics/linkedin?linkedin=synthetic-person-one";
+    expect(planAppUrl(named, PROFILE)).toBe(named);
+    expect(planAppUrl(CAMPAIGN, PROFILE)).toBe(CAMPAIGN);
+    expect(profileAppUrl("synthetic-person-one")).toBe(named);
+    for (const off of [null, undefined, "https://example.org/dashboard", "http://scouty.to/dashboard"]) expect(planAppUrl(off, PROFILE)).toBe(named);
+    expect(planAppUrl(null, "https://www.linkedin.com/feed/")).toBe("https://scouty.to/");
+    expect(planAppUrl(null, null)).toBe("https://scouty.to/");
   });
 });

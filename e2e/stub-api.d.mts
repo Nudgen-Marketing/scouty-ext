@@ -21,6 +21,9 @@ export type StubApi = {
     workspace: { id: string; name: string }; user: { name: string; email: string };
     /** Extension coach v1 (docs/FEATURES-v0.2.md): per profile key, its capture, run and plan. */
     coachByKey: Map<string, StubCoach>; analyzingMs: number; plansLeft: number;
+    latency: { match: RegExp; ms: number }[];
+    offer: boolean;
+    feedback: { key: string; kind: "feedback" | "problem"; message: string; browser: string; screen: string | null; version: string | null }[];
   };
   coachOf(profileKey: string): import("../src/insights-protocol").CoachView | null;
   handle(request: { method: string; url: string; headers?: Record<string, string>; body?: Uint8Array }): StubResponse | "drop";
@@ -29,6 +32,8 @@ export type StubApi = {
   revokeAll(): void;
   fail(match: RegExp, kind: "503" | "500" | "502" | "504" | "drop" | "429" | "429-long" | "401" | "disabled" | "lose-answer", times?: number): void;
   clearFaults(): void;
+  /** Answers requests matching `match` (on "METHOD /path") only after `ms`, as a distant server would. */
+  slow(match: RegExp, ms: number): void;
   fetch(url: string, init?: RequestInit): Promise<Response>;
 };
 export function createStubApi(options?: Record<string, unknown>): StubApi;

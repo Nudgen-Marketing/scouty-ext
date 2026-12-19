@@ -56,7 +56,18 @@ export type CoachRequest = { linkedinUrl: string; start: boolean };
 export type CoachResponse = { coach: CoachView | null };
 /** POST /api/linkedin/ext/quick-check: the top of the profile page only; no capture, no plan. */
 export type QuickCheckRequest = { linkedinUrl: string; profile: ProfileContent; selectorsVersion: number; browser: BrowserName };
-export type QuickCheckResponse = { fit: Fit };
+/**
+ * Why the app could not judge (added 2026-12-19; absent from older apps): noOffer, it knows nothing
+ * the user sells (no campaign, no confirmed website); emptyProfile, nothing on the page to judge.
+ */
+export type QuickWhy = "noOffer" | "emptyProfile";
+export const QUICK_WHYS: readonly QuickWhy[] = ["noOffer", "emptyProfile"];
+export type QuickCheckResponse = { fit: Fit; why?: QuickWhy | null };
+/** The answer's `why`, or null when absent or unknown (an older or newer app). */
+export const quickWhyOf = (answer: unknown): QuickWhy | null => {
+  const why = answer && typeof answer === "object" ? (answer as { why?: unknown }).why : null;
+  return QUICK_WHYS.includes(why as QuickWhy) ? (why as QuickWhy) : null;
+};
 
 /** A run the extension waits on. */
 export const runInFlight = (coach: CoachView): boolean => coach.run !== null && (coach.run.status === "analyzing" || coach.run.status === "writing");

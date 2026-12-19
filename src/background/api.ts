@@ -7,6 +7,7 @@ import {
   type SectionName, type SessionResponse, type StatusResponse,
 } from "../protocol";
 import type { CoachRequest, CoachResponse, QuickCheckRequest, QuickCheckResponse } from "../insights-protocol";
+import type { FeedbackRequest, FeedbackResponse } from "../feedback-protocol";
 
 const ID = "[A-Za-z0-9_-]{8,128}";
 const ALLOWED_PATHS: readonly RegExp[] = [
@@ -20,6 +21,8 @@ const ALLOWED_PATHS: readonly RegExp[] = [
   // Extension coach v1 (docs/FEATURES-v0.2.md).
   /^\/api\/linkedin\/ext\/coach$/,
   /^\/api\/linkedin\/ext\/quick-check$/,
+  // The header's Send feedback and Report a problem (2026-12-19, src/feedback-protocol.ts).
+  /^\/api\/linkedin\/ext\/feedback$/,
 ];
 
 /** Builds a Scouty API URL, or throws. The only way a request URL is made. */
@@ -250,6 +253,10 @@ export function createApi(tokens: TokenSource) {
     /** The app's coach for the profile: read only (start false), or begin the analysis (start true). */
     coach: (request: CoachRequest): Promise<CoachResponse> =>
       call({ method: "POST", path: "/api/linkedin/ext/coach", tokens, headers: JSON_TYPE, body: JSON.stringify(request), maxAttempts: request.start ? 1 : 2 }),
+
+    /** A message to the Scouty team; the key makes a repeat (Try again after a lost answer) count once. */
+    feedback: (request: FeedbackRequest, idempotencyKey: string): Promise<FeedbackResponse> =>
+      call({ method: "POST", path: "/api/linkedin/ext/feedback", tokens, headers: { ...JSON_TYPE, "Idempotency-Key": idempotencyKey }, body: JSON.stringify(request), maxAttempts: 2 }),
 
     /** The fit of a profile from the top of its page only; no capture is made. */
     quickCheck: (request: QuickCheckRequest): Promise<QuickCheckResponse> =>

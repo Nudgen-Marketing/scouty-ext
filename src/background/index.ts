@@ -1,15 +1,16 @@
 // Background entry: listeners only, all registered at top level so a restarted service worker
 // (Chromium) or event page (Firefox) is woken by the next event and picks up where it was.
-import { LINKEDIN_ORIGIN, PRIVACY_URL } from "../config";
+import { API_ORIGIN, LINKEDIN_ORIGIN, PRIVACY_URL } from "../config";
 import { singleFlight } from "./single-flight";
 import { ext } from "../ext";
 import type { Message, UiAction } from "../messages";
 import { profileFromUrl } from "../profile-key";
 import type { UiState } from "../ui/state";
 import { createApi } from "./api";
-import { appUrl, openAppPage, recentAppUrl } from "./app-tab";
+import { appUrl, openAppPage, planAppUrl, recentAppUrl, WEBSITE_SETUP_URL } from "./app-tab";
+import { feedbackPagePath, sendFeedback } from "./feedback";
 import * as auth from "./auth";
-import { captureTab, setCaptureTab } from "./capture-tab";
+import { captureProfile, captureTab, isCaptureResult, leftCapturedProfile, setCaptureProfile, setCaptureTab } from "./capture-tab";
 import { recordCapture } from "./dev-log";
 import { createGate } from "./gate";
 import * as outbox from "./outbox";
@@ -72,7 +73,10 @@ const controller = new CaptureController({
   wake: { at: wakeAt, clear: clearWake },
   now: Date.now,
   uuid: () => crypto.randomUUID(),
-  changed: (state) => void broadcast(state),
+  changed: (state) => {
+    if (state.phase === "starting") void setCaptureProfile(state.profileKey);
+    void broadcast(state);
+  },
 });
 
 const sessionStore = {
@@ -140,6 +144,74 @@ async function panelState(tabId: number): Promise<UiState | null> {
   const profile = profileFromUrl(await tabUrl(tabId), LINKEDIN_ORIGIN);
   if (!profile || profile.key !== panel.profileKey) return null;
   return insightsUi(ui, tabId, profile.key, profile.url, await workspaceName(), true);
+}
+
+/**
+ * A finished capture's result ("Done", "Partly done", "Couldn't capture", or "Captured today" after it)
+ * in this tab, while the tab shows another profile or none: it is closed, as if the user had pressed
+ * Close, so the popup and the page show the new profile's own state and the card at the bottom left
+ * goes (owner feedback 2026-12-18). A screen that tells why the tab is elsewhere (moved, sign in, check
+ * it's you, can't read) stays until answered.
+ * Asked from another tab (the popup opened there): the result goes too when that tab shows another
+ * profile, or when the result's own tab was closed (2026-12-19: a capture finished in a tab since
+ * closed showed "Done" over every other profile, and the quick check could not be reached).
+ */
+async function dropFinishedCapture(tabId: number, url: string | null): Promise<void> {
+  const state = await controller.current();
+  const page = profileFromUrl(url, LINKEDIN_ORIGIN)?.key ?? null;
+  let resultTab: number | null;
+  let screen: Parameters<typeof leftCapturedProfile>[0];
+  if (state.phase === "done") {
+    if (!isCaptureResult(state.result.stop)) return;
+    resultTab = state.tabId;
+    screen = { done: true, captured: await captureProfile() };
+  } else if (state.phase === "idle" && state.notice?.kind === "recent") {
+    resultTab = state.notice.tabId ?? null;
+    screen = { recentUrl: state.notice.url };
+  } else {
+    return;
+  }
+  if (resultTab === tabId) {
+    if (!leftCapturedProfile(screen, page)) return;
+  } else {
+    const anotherProfile = page !== null && leftCapturedProfile(screen, page);
+    if (!anotherProfile && (resultTab === null || (await tabOpen(resultTab)))) return;
+  }
+  await controller.dismiss();
+}
+
+const tabOpen = (tabId: number): Promise<boolean> => ext.tabs.get(tabId).then(() => true, () => false);
+
+/**
+ * A tab is in view again. A LinkedIn profile whose plan is kept: the plan is asked for again at once
+ * (a step may have been ticked in Scouty meanwhile), so the panel and the popup are current by the time
+ * the user looks; a change redraws the panel. A Scouty page: its listener is put in (app-bridge.ts).
+ */
+async function lookAgain(tabId: number): Promise<void> {
+  const url = await tabUrl(tabId);
+  void listenOnScoutyPage(tabId, url);
+  const profile = profileFromUrl(url, LINKEDIN_ORIGIN);
+  if (!profile || !(await insights.peek(profile.key))?.coach) return;
+  await insights.get(profile.key, profile.url, { recheck: true }).catch(() => null);
+}
+
+/**
+ * Puts the listener for the app's "plan changed" notice (src/app-bridge) into a Scouty page: only the
+ * Scouty app's own origin, top frame. A second injection into the same page does nothing.
+ */
+async function listenOnScoutyPage(tabId: number, url: string | null | undefined): Promise<void> {
+  try {
+    if (!url || new URL(url).origin !== API_ORIGIN) return;
+    await ext.scripting.executeScript({ target: { tabId }, files: ["app-bridge.js"] });
+  } catch {
+    // A page that is not ready, or closed: the next load or the next look puts it in.
+  }
+}
+
+/** Scouty said a profile's plan changed: a kept plan is asked for again now (src/background/insights.ts). */
+async function planChangedInScouty(profileKey: string): Promise<void> {
+  const profile = profileFromUrl(`${LINKEDIN_ORIGIN}/in/${encodeURIComponent(profileKey)}/`, LINKEDIN_ORIGIN);
+  if (profile) await insights.changedInScouty(profile.key, profile.url);
 }
 
 /** Redraws the panel (once the plan is asked for or written) and tells the popup. */
@@ -210,7 +282,10 @@ async function broadcast(state: CaptureState): Promise<void> {
   ext.tabs.sendMessage(tab, message).catch(() => undefined);
 }
 
-/** Only pages of the Scouty app are ever opened (appUrl in app-tab.ts), plus the add-on store page the server names (store-url.ts). */
+/**
+ * Only pages of the Scouty app are ever opened (appUrl in app-tab.ts), plus the add-on store page the
+ * server names (store-url.ts) and the extension's own feedback form (feedback.ts).
+ */
 function open(url: string): void {
   void ext.tabs.create({ url });
 }
@@ -307,10 +382,18 @@ async function act(action: UiAction, tabId: number | null): Promise<void> {
       const linkedinTab = "tabId" in state ? state.tabId : tabId;
       if (state.phase === "done") return openApp(appUrl(state.result.appUrl), linkedinTab);
       if (state.phase === "idle" && state.notice?.kind === "recent") return openApp(recentAppUrl(state.notice), linkedinTab);
-      return openApp(appUrl(null), linkedinTab);
+      // The plan of the profile in the tab (popup or panel): that profile's page in the app.
+      const linkedinUrl = await tabUrl(linkedinTab);
+      const profile = profileFromUrl(linkedinUrl, LINKEDIN_ORIGIN);
+      const kept = profile ? await insights.peek(profile.key) : null;
+      return openApp(planAppUrl(kept?.coach?.appUrl, linkedinUrl), linkedinTab);
     }
     case "openScouty": return openApp(appUrl(null), "tabId" in state ? state.tabId : tabId);
+    case "addWebsite": return openApp(WEBSITE_SETUP_URL(), tabId);
     case "whatItReads": return open(PRIVACY_URL);
+    // From the panel (the popup opens its own form): the form in a tab of its own.
+    case "sendFeedback": return open(ext.runtime.getURL(feedbackPagePath("feedback")));
+    case "reportProblem": return open(ext.runtime.getURL(feedbackPagePath("problem")));
     case "openStore": {
       const info = await sessionInfo(ui, true);
       const fromNotice = state.phase === "idle" && state.notice?.kind === "outdated" ? storeUrlFrom(state.notice.storeUrl) : null;
@@ -342,8 +425,14 @@ const handle = createGate({
   captureTab,
   panelTab: async () => (await panelTab())?.tabId ?? null,
   overlayState,
-  popupState: async (tabId, settings) => popupUi(ui, { tabId, tabUrl: await tabUrl(tabId), settings }),
+  popupState: async (tabId, settings, opening) => {
+    const url = await tabUrl(tabId);
+    if (tabId !== null) await dropFinishedCapture(tabId, url);
+    return popupUi(ui, { tabId, tabUrl: url, settings, opening });
+  },
   act,
+  sendFeedback: (input) => sendFeedback(api, input),
+  appPlanChanged: planChangedInScouty,
 });
 
 function listen(): void {
@@ -357,13 +446,22 @@ function listen(): void {
     handle(message, sender).then(sendResponse, () => sendResponse(null));
     return true;
   });
+  // Back on the panel's tab (from Scouty, in this window or another): its plan is asked for again at
+  // once, and the panel redrawn if a step was ticked or a text changed meanwhile.
+  ext.tabs.onActivated?.addListener(({ tabId }) => void lookAgain(tabId));
+  ext.windows?.onFocusChanged?.addListener((windowId) => {
+    if (windowId === ext.windows.WINDOW_ID_NONE) return;
+    void ext.tabs.query({ active: true, windowId }).then(([tab]) => (tab?.id !== undefined ? lookAgain(tab.id) : undefined), () => undefined);
+  });
   ext.tabs.onRemoved.addListener((tabId) => {
     void controller.tabRemoved(tabId);
     void panelTab().then((panel) => (panel?.tabId === tabId ? setPanelTab(null) : undefined));
   });
-  ext.tabs.onUpdated.addListener((tabId, change) => {
+  ext.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.status === "complete") {
       void controller.tabLoaded(tabId);
+      // A Scouty page loaded: its listener for "plan changed" (src/app-bridge).
+      void listenOnScoutyPage(tabId, tab?.url);
       // A reload of the profile the panel is open for (F5) wipes the page: the panel is drawn again,
       // unless a capture is running in that tab (its own screens come first). LinkedIn keeps building
       // its page after "complete", so it is checked again a little later and redrawn if it is gone.
@@ -378,7 +476,9 @@ function listen(): void {
       void restore();
       for (const ms of [1_500, 4_000]) setTimeout(() => void restore(), ms);
     }
-    // LinkedIn moves between profiles without reloading: the panel goes when its profile does.
+    // LinkedIn moves between profiles without reloading: a finished capture's screen goes when its
+    // profile does, and so does the panel.
+    if (change.url !== undefined) void dropFinishedCapture(tabId, change.url);
     if (change.url !== undefined) void panelTab().then(async (panel) => {
       if (panel?.tabId !== tabId || profileFromUrl(change.url, LINKEDIN_ORIGIN)?.key === panel.profileKey) return;
       await setPanelTab(null);
@@ -388,7 +488,13 @@ function listen(): void {
   });
   // A browser start never finds a capture from the previous run.
   ext.runtime.onStartup.addListener(() => void outbox.purgeOnStartup().then(() => controller.reset()));
-  ext.runtime.onInstalled.addListener(() => void auth.hardenStorage());
+  ext.runtime.onInstalled.addListener(() => {
+    void auth.hardenStorage();
+    // Scouty pages open before an install or an update get their listener now, not at their next load.
+    void ext.tabs.query({ url: `${API_ORIGIN}/*` }).then((tabs) => {
+      for (const tab of tabs) if (tab.id !== undefined) void listenOnScoutyPage(tab.id, tab.url);
+    }, () => undefined);
+  });
   // An update waits while a capture is in progress (a reload would clear it) or sign-in is under way, then reloads.
   updateIfIdle = deferUpdates(() => controller.current(), { connecting: () => connecting });
   // "You're offline" is tried again as soon as the browser says the network is back (while this

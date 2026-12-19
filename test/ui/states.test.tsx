@@ -45,7 +45,7 @@ const EXPECTED: [string, string | null, string | null][] = [
   ["This capture timed out", "Capture", "OK"],
   ["Synthetic Person", "Show next to the profile", "Open in Scouty"],
   ["Checking this profile…", null, "Cancel"],
-  ["Looks like a strong fit", "Capture", "Not now"],
+  ["Avery Example", "Capture", "Not now"],
 ];
 const JARGON = /token|manifest|payload|section|upload|http|status code|selector|element|capture api|api\b|!/i;
 const ERRORS = new Set(["linkedinSignIn", "verification", "unavailable", "addressChanged", "offline", "connectionEnded", "limit", "outdated", "notAvailable", "suppressed", "failed", "busy", "takenOver", "notAnswering", "expired"]);
@@ -392,7 +392,7 @@ describe("view model", () => {
 
   it("every message key that view.ts and the renderers name exists, and every message is used", () => {
     const messages = JSON.parse(readFileSync(path.join(process.cwd(), "_locales/en/messages.json"), "utf8")) as Record<string, { message: string }>;
-    const sources = ["src/ui/view.ts", "src/popup/PopupView.tsx", "src/popup/popup.tsx", "src/overlay/overlay.ts"].map((f) => readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
+    const sources = ["src/ui/view.ts", "src/popup/PopupView.tsx", "src/popup/popup.tsx", "src/popup/FeedbackForm.tsx", "src/overlay/overlay.ts"].map((f) => readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
     const named = new Set([...sources.matchAll(/"([a-z][A-Za-z0-9]+)"/g)].map((m) => m[1]!));
     for (const key of Object.keys(messages)) expect(named.has(key) || ["extName", "extNameFirefox", "extShortName", "extTitle", "extDescription"].includes(key), key).toBe(true);
     for (const call of sources.matchAll(/\bt\("([A-Za-z0-9]+)"/g)) expect(messages[call[1]!], call[1]).toBeDefined();
@@ -433,6 +433,19 @@ describe("in-page overlay", () => {
     expect(fresh.host.isConnected).toBe(true);
     fresh.remove();
   });
+  it("draws nothing again for the same state (the panel asks every few seconds); a changed state is drawn (2026-12-18)", () => {
+    const attach = vi.spyOn(Element.prototype, "attachShadow");
+    const overlay = mountOverlay(document, () => undefined);
+    const root = attach.mock.results[0]!.value as ShadowRoot;
+    overlay.update(OVERLAY_SAMPLES[0]!);
+    const first = root.querySelector(".card");
+    overlay.update(JSON.parse(JSON.stringify(OVERLAY_SAMPLES[0]!)) as UiState);
+    expect(root.querySelector(".card")).toBe(first);
+    overlay.update(OVERLAY_SAMPLES[1]!);
+    expect(root.querySelector(".card")).not.toBe(first);
+    overlay.remove();
+    attach.mockRestore();
+  });
   it("lives in a closed shadow root on one host element and adds no style to the host document", () => {
     const sheets = document.styleSheets.length;
     const styles = document.querySelectorAll("style, link[rel='stylesheet']").length;
@@ -460,7 +473,10 @@ describe("in-page overlay", () => {
     expect(css).toMatch(/:host \{\s*all: initial;/);
     expect(css).toContain("left: 16px");
     expect(css).toContain("bottom: 16px");
-    expect(css).toContain("width: 320px");
+    // Redesign 2026-12-17: the capture card is 380 px wide (it was 320), with a blue edge that grows on hover
+    // so it stands out from LinkedIn's grey page.
+    expect(css).toContain("width: 380px");
+    expect(css).toMatch(/\.card:hover,\s*\.card:focus-within \{\s*border-color: var\(--brand-500\);/);
     expect(css).not.toMatch(/@tailwind|@import|@apply|--tw-/);
     const source = readFileSync(path.join(process.cwd(), "src/overlay/overlay.ts"), "utf8");
     expect(source).not.toMatch(/from "react|\.tsx"/);

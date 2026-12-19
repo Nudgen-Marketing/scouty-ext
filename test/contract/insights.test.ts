@@ -92,6 +92,133 @@ describe("the plan (feature 1) and why now (feature 3)", () => {
     expect(redraws).toBe(1);
   });
 
+  it("a plan kept an hour opens at once (no wait for the app) and is replaced once the app's answer differs", async () => {
+    const r = await captured();
+    let redraws = 0;
+    const insights = createInsights({ api: r.api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    const asks = () => r.stub.state.requests.filter((q) => q.path === "/api/linkedin/ext/coach").length;
+    await insights.start(KEY, PROFILE_URL);
+    r.clock.now += 10_000;
+    await insights.get(KEY, PROFILE_URL, { fresh: true });
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    r.clock.now += 3_600_000;
+    const before = asks();
+    // Shown at once: the kept plan, before the app answered.
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("todo");
+    await insights.settled();
+    expect(asks()).toBe(before + 1);
+    expect(redraws).toBe(1);
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("done");
+  });
+
+  it("back from Scouty: a recheck asks again even for a plan kept a moment ago, and a short wait shows the app's answer at once", async () => {
+    const r = await captured();
+    let redraws = 0;
+    const insights = createInsights({ api: r.api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    const asks = () => r.stub.state.requests.filter((q) => q.path === "/api/linkedin/ext/coach").length;
+    await insights.start(KEY, PROFILE_URL);
+    r.clock.now += 10_000;
+    await insights.get(KEY, PROFILE_URL, { fresh: true });
+    // Ticked in the app a moment later: without a recheck the kept plan (1 s old) is shown and not asked for.
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    r.clock.now += 1_000;
+    let before = asks();
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("todo");
+    expect(asks()).toBe(before);
+    // The panel's tab back in view: asked again at once; the panel is redrawn with the change.
+    await insights.get(KEY, PROFILE_URL, { recheck: true });
+    await insights.settled();
+    expect(asks()).toBe(before + 1);
+    expect(redraws).toBe(1);
+    // The popup opening: the app's answer, waited for, is what it shows first.
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[1]!.status = "done";
+    r.clock.now += 1_000;
+    before = asks();
+    const first = await insights.get(KEY, PROFILE_URL, { recheck: true, waitMs: 1_500 });
+    expect(first!.coach!.plan!.steps[1]!.status).toBe("done");
+    expect(asks()).toBe(before + 1);
+  });
+
+  it("an app slower than the popup's short wait: the kept plan is shown, the answer redraws it when it comes", async () => {
+    const r = await captured();
+    let redraws = 0;
+    let slow = 0;
+    const api = { coach: async (body: Parameters<typeof r.api.coach>[0]) => { await new Promise((resolve) => setTimeout(resolve, slow)); return r.api.coach(body); } };
+    const insights = createInsights({ api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    await insights.start(KEY, PROFILE_URL);
+    r.clock.now += 10_000;
+    await insights.get(KEY, PROFILE_URL, { fresh: true });
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    slow = 200;
+    const first = await insights.get(KEY, PROFILE_URL, { recheck: true, waitMs: 20 });
+    expect(first!.coach!.plan!.steps[0]!.status).toBe("todo");
+    await insights.settled();
+    expect(redraws).toBe(1);
+    expect((await insights.get(KEY, PROFILE_URL))!.coach!.plan!.steps[0]!.status).toBe("done");
+  });
+
+  it("a recheck while an older ask is under way asks again at once; the newer answer is kept even when the older one comes last (2026-12-19)", async () => {
+    const r = await captured();
+    const gates: (() => void)[] = [];
+    // Each ask is read by the app at once (as the app reads its database), then answered only when released.
+    const api = { coach: async (body: Parameters<typeof r.api.coach>[0]) => {
+      const answer = await r.api.coach(body);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return answer;
+    } };
+    let redraws = 0;
+    const insights = createInsights({ api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    await r.api.coach({ linkedinUrl: PROFILE_URL, start: true });
+    await store.set("coach.v1", { [KEY]: { at: r.clock.now, coach: validateCoach(r.stub.coachOf(KEY), r.clock.now).ok ? (validateCoach(r.stub.coachOf(KEY), r.clock.now) as { value: unknown }).value : null } });
+    // An ask under way (before the tick), then the tick in Scouty, then the tab back in front.
+    void insights.get(KEY, PROFILE_URL, { recheck: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    void insights.get(KEY, PROFILE_URL, { recheck: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(gates).toHaveLength(2);
+    // The newer answer first, then the older one: the newer stays.
+    gates[1]!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gates[0]!();
+    await insights.settled();
+    expect((await insights.peek(KEY))!.coach!.plan!.steps[0]!.status).toBe("done");
+    expect(redraws).toBe(1);
+  });
+
+  it("Scouty says the plan changed: it is asked for at once and shown as updating until that answer is in (2026-12-19)", async () => {
+    const r = await captured();
+    let redraws = 0;
+    const gate: { release?: () => void } = {};
+    const api = { coach: async (body: Parameters<typeof r.api.coach>[0]) => {
+      const answer = await r.api.coach(body);
+      if (!body.start) await new Promise<void>((resolve) => { gate.release = resolve; });
+      return answer;
+    } };
+    const insights = createInsights({ api, store, now: () => r.clock.now, changed: () => { redraws += 1; } });
+    await insights.start(KEY, PROFILE_URL);
+    r.clock.now += 10_000;
+    // Nothing kept for another profile: nothing to ask.
+    await insights.changedInScouty("someone-else", "https://www.linkedin.com/in/someone-else/");
+    expect(insights.updating("someone-else")).toBe(false);
+    r.stub.state.coachByKey.get(KEY)!.plan!.steps[0]!.status = "done";
+    const asked = insights.changedInScouty(KEY, PROFILE_URL);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(insights.updating(KEY)).toBe(true);
+    expect(redraws).toBe(1);
+    gate.release!();
+    await asked;
+    expect(insights.updating(KEY)).toBe(false);
+    expect(redraws).toBe(2);
+    expect((await insights.peek(KEY))!.coach!.plan!.steps[0]!.status).toBe("done");
+    // No answer after the notice (offline): the kept plan stays and stops saying it is being updated.
+    r.stub.fail(/coach/, "drop", 2);
+    await insights.changedInScouty(KEY, PROFILE_URL);
+    await insights.settled();
+    expect(insights.updating(KEY)).toBe(false);
+    expect((await insights.peek(KEY))!.coach!.plan!.steps[0]!.status).toBe("done");
+  });
+
   it("pressing start twice starts one analysis; no plans left is said, not hidden", async () => {
     const r = await captured({ plansLeft: 1 });
     const insights = createInsights({ api: r.api, store, now: () => r.clock.now });
@@ -148,6 +275,22 @@ describe("quick check (feature 2)", () => {
     expect(validateFit((state as { fit: unknown }).fit).ok).toBe(true);
     expect(r.stub.state.captures.size).toBe(0);
     expect(await quick.owns(TAB)).toBe(false);
+    // The person just read is kept with the answer, so the popup can show what was read (2026-12-19).
+    expect(state).toMatchObject({ why: null, person: { name: "Synthetic Person One", headline: "Founder and Head of Sales at Example Software" } });
+  });
+
+  it("no offer known in the workspace: the app answers why, and the answer keeps it (2026-12-19)", async () => {
+    const r = await rig();
+    r.stub.state.offer = false;
+    const quick = createQuickCheck({ api: r.api, store, now: () => r.clock.now, inject: async () => true, changed: () => undefined });
+    await quick.start(TAB, PROFILE_URL);
+    await quick.readerResult(TAB, { kind: "read", payload: buildProfilePayload("profile", meta, profile), state: "complete", reason: null, clickLog: [] });
+    expect(await quick.forTab(TAB, KEY)).toMatchObject({ phase: "done", fit: { level: "unclear" }, why: "noOffer", person: { name: "Synthetic Person One" } });
+    // An app from before `why`: the answer is kept without it.
+    const old = createQuickCheck({ api: { quickCheck: async () => ({ fit: { level: "some", reason: "Their role matches.", matches: [] } }) }, store, now: () => r.clock.now, inject: async () => true, changed: () => undefined });
+    await old.start(TAB, PROFILE_URL);
+    await old.readerResult(TAB, { kind: "read", payload: buildProfilePayload("profile", meta, profile), state: "complete", reason: null, clickLog: [] });
+    expect(await old.forTab(TAB, KEY)).toMatchObject({ phase: "done", fit: { level: "some" }, why: null });
   });
 
   it("sends only the top of the profile: the first sections, cut to the app's quick-check budget", () => {

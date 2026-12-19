@@ -131,7 +131,10 @@ Work, in a new `src/lib/linkedin/quick-fit.ts`:
    `untrusted("linkedin_profile", …)`, the seller lines built as in `buildAnalysisPrompt`, the
    campaignFit rules copied from the analysis instructions, `INJECTION_RULES` at the end, and the
    schema `{ level: z.enum(FIT_LEVELS), reason: z.string().max(240), matches: z.array(z.object({ point: z.string().max(160) })).max(3) }`.
-3. Answer `200 { "fit": { level, reason, matches: matches.map(m => m.point) } }`.
+3. Answer `200 { "fit": { level, reason, matches: matches.map(m => m.point) }, "why": null }`.
+   Since 2026-12-19 the answer also says why there was no judgement: `why: "noOffer"` (step 1's
+   neutral seller: no campaign and no confirmed website) or `"emptyProfile"` (nothing on the page);
+   clients treat it as optional.
 
 Rules: it creates no capture and no run, stores nothing, and does not count against the capture
 limit or the analysis allowance. It does consume the AI budget (`consumeBudgets` with

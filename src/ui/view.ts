@@ -9,6 +9,7 @@ import type { Counts, SectionName } from "../protocol";
 import { t } from "./i18n";
 import type { IconName } from "./icons";
 import { UI_KINDS, type SectionLine, type UiKind, type UiState } from "./state";
+import { initials, STEP_LOOK, TIMING_LOOK, type LineLook } from "./step-style";
 
 export type ButtonVariant = "primary" | "outline" | "ghost" | "link";
 export type ViewAction = { id: UiAction; label: string; variant: ButtonVariant; icon: IconName | null; disabled?: boolean };
@@ -24,11 +25,20 @@ export type ViewItem = {
   note: string | null;
   step: { done: boolean; next: boolean } | null;
   copy: { text: string; label: string; done: string } | null;
+  /** The icon and hue of a plan step or timing line (src/ui/step-style.ts); null for other lines. */
+  look: LineLook | null;
+  /** A timing line's date, which the popup also shows as a small tag beside the words (the note still starts with it). */
+  badge?: string | null;
 };
 export type ViewSection = {
   id: "timing" | "fit" | "plan";
   heading: string;
   items: ViewItem[];
+  /**
+   * The plan's steps done and in all, drawn as a bar beside the heading; null for other groups.
+   * updating: Scouty said the plan changed there and its new answer is not in yet (the tag says so).
+   */
+  progress: { done: number; total: number; updating?: boolean } | null;
 };
 
 export type View = {
@@ -60,7 +70,24 @@ export type View = {
   workspace: string | null;
   showSettings: boolean;
   sections: ViewSection[];
+  /** The person's initials on the plan screen, drawn in the avatar circle; null elsewhere. */
+  initials: string | null;
+  /** On the plan screen: the person's LinkedIn headline and the fit as a tag beside the name; null elsewhere. */
+  person: { headline: string | null; fit: { label: string; tone: FitTone } | null } | null;
+  /** On the plan screen: how many captures are left today ("38 captures left today"), when known. */
+  quota: string | null;
 };
+
+/** A timing line's note without the date the tag beside the words already shows (popup and panel). */
+export function noteBesideBadge(entry: ViewItem): string | null {
+  if (!entry.badge || !entry.note) return entry.note;
+  if (entry.note === entry.badge) return null;
+  return entry.note.startsWith(`${entry.badge} · `) ? entry.note.slice(entry.badge.length + 3) : entry.note;
+}
+
+/** The colour of the fit tag: the app's good, waiting and problem pills. */
+export type FitTone = "good" | "waiting" | "problem";
+const FIT_TONES: Record<Exclude<Fit["level"], "unclear">, FitTone> = { strong: "good", some: "waiting", weak: "problem" };
 
 const READING: Record<SectionName, string> = {
   profile: "readingProfile", experience: "readingExperience", skills: "readingSkills",
@@ -119,7 +146,7 @@ function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-const item = (text: string, note: string | null = null): ViewItem => ({ text, note, step: null, copy: null });
+const item = (text: string, note: string | null = null, look: LineLook | null = null): ViewItem => ({ text, note, step: null, copy: null, look });
 
 /** A signal's date as the reader's locale writes it: "Dec 11, 2026", or "Oct 2026" when only the month is known. */
 export function signalDate(date: string): string {
@@ -136,26 +163,38 @@ const FIT_TITLES: Record<Fit["level"], string> = { strong: "fitStrongTitle", som
 
 /** The level and its reason, then the points where the person meets the offer. */
 function fitSection(fit: Fit): ViewSection {
-  return { id: "fit", heading: t("sectionFit"), items: [item(t(FIT_WORDS[fit.level]), fit.reason || null), ...fit.matches.map((match) => item(match))] };
+  return { id: "fit", heading: t("sectionFit"), items: [item(t(FIT_WORDS[fit.level]), fit.reason || null), ...fit.matches.map((match) => item(match))], progress: null };
+}
+
+/** The quick check's person: the headline read, and the fit as a tag when the app judged it. */
+function quickPerson(state: Extract<UiState, { kind: "quickResult" }>): View["person"] {
+  const judged = !state.why && state.fit.level !== "unclear";
+  return { headline: state.person?.headline ?? null, fit: judged ? { label: t(FIT_WORDS[state.fit.level]), tone: FIT_TONES[state.fit.level as Exclude<Fit["level"], "unclear">] } : null };
+}
+
+/** The plan's tag: "3 of 7 done", or "Updating…" while Scouty's newer answer is on its way. */
+export function planCountLabel(progress: NonNullable<ViewSection["progress"]>): string {
+  return progress.updating ? t("planUpdating") : t("planDone", progress.done, progress.total);
 }
 
 /** Feature 3 first (why now, every line dated), then 2 (the fit) and 1 (the plan, with Copy). */
-function coachSections(coach: CoachView): ViewSection[] {
+function coachSections(coach: CoachView, updating = false): ViewSection[] {
   const sections: ViewSection[] = [];
   if (coach.timing.length > 0) {
-    sections.push({ id: "timing", heading: t("sectionTiming"), items: coach.timing.map((signal) => item(signal.text, [signalDate(signal.date), signal.why].filter(Boolean).join(" · "))) });
+    sections.push({ id: "timing", heading: t("sectionTiming"), items: coach.timing.map((signal) => ({ ...item(signal.text, [signalDate(signal.date), signal.why].filter(Boolean).join(" · "), TIMING_LOOK[signal.kind]), badge: signalDate(signal.date) || null })), progress: null });
   }
   if (coach.fit && coach.fit.level !== "unclear") sections.push(fitSection(coach.fit));
   const plan = coach.plan;
   if (plan && plan.steps.length > 0) {
     const doneCount = plan.steps.filter((step) => step.status !== "todo").length;
     sections.push({
-      id: "plan", heading: t("sectionPlan", doneCount, plan.steps.length),
+      id: "plan", heading: t("sectionPlan", doneCount, plan.steps.length), progress: { done: doneCount, total: plan.steps.length, ...(updating ? { updating: true } : {}) },
       items: plan.steps.map((step) => ({
         text: step.title,
         note: step.status === "done" ? t("stepDone") : step.status === "skipped" ? t("stepSkipped") : step.rationale || null,
         step: { done: step.status !== "todo", next: plan.nextStepId === step.id },
         copy: step.text && step.status === "todo" ? { text: step.text, label: t("actionCopy"), done: t("copied") } : null,
+        look: STEP_LOOK[step.kind],
       })),
     });
   }
@@ -184,7 +223,7 @@ function coachDraft(state: Extract<UiState, { kind: "insights" }>): Draft {
     };
   }
   const summary = coach.plan.summary || coach.summary;
-  return { ...base, body: summary ? [summary] : [], sections: coachSections(coach), primary: open };
+  return { ...base, body: summary ? [summary] : [], sections: coachSections(coach, state.updating === true), primary: open };
 }
 
 type Draft = Partial<View> & { title: string };
@@ -325,12 +364,27 @@ function draft(state: UiState): Draft {
       return coachDraft(state);
     case "quickChecking":
       return { title: t("quickCheckingTitle"), body: [t("quickCheckingBody")], working: true, secondary: action("dismiss", "actionCancel", "outline") };
-    case "quickResult":
+    case "quickResult": {
+      // The person just read heads the answer (2026-12-19), so it is plain that the page was read.
+      const footer = state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft");
+      const title = state.person?.name ?? t(FIT_TITLES[state.fit.level]);
+      if (state.why === "noOffer") {
+        // Nothing to compare with: say so, and where to fix it; a capture still works.
+        return {
+          title, body: [t("quickNoOfferBody"), t("quickNoOfferHint")],
+          // Today's captures go beside Check again and Not now (the quota card), as on the plan screen.
+          primary: action("addWebsite", "actionAddWebsite", "primary", "external"), secondary: action("capture", "actionCapture", "outline"),
+          links: [action("quickCheck", "actionCheckAgain", "link"), action("dismiss", "actionNotNow", "link")],
+        };
+      }
+      if (state.why === "emptyProfile") {
+        return { title, body: [t("quickEmptyBody")], primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"), footer };
+      }
       return {
-        title: t(FIT_TITLES[state.fit.level]), sections: [fitSection(state.fit)],
-        primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"),
-        footer: state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
+        title, sections: [fitSection(state.fit)],
+        primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"), footer,
       };
+    }
   }
 }
 
@@ -371,5 +425,14 @@ export function viewFor(state: UiState): View {
     workspace,
     showSettings: workspace !== null && state.kind !== "settings",
     sections: d.sections ?? [],
+    initials: state.kind === "insights" ? initials(state.coach.person?.name) : state.kind === "quickResult" && state.person?.name ? initials(state.person.name) : null,
+    person: state.kind === "insights" ? personOf(state.coach) : state.kind === "quickResult" && state.person?.name ? quickPerson(state) : null,
+    quota: (state.kind === "insights" || (state.kind === "quickResult" && state.why === "noOffer")) && state.capturesLeft != null ? plural(state.capturesLeft, "capturesLeftOne", "capturesLeft") : null,
   };
+}
+
+/** The plan screen's person card: the headline under the name, and the fit (when the app could tell) as a tag. */
+function personOf(coach: CoachView): NonNullable<View["person"]> {
+  const fit = coach.fit && coach.fit.level !== "unclear" ? { label: t(FIT_WORDS[coach.fit.level]), tone: FIT_TONES[coach.fit.level] } : null;
+  return { headline: coach.person?.headline?.trim() || null, fit };
 }
