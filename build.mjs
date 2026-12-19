@@ -106,6 +106,8 @@ async function buildTarget(name, { target, apiOrigin, linkedinOrigin, key, swaps
     ["src/background/index.ts", "background.js", "esm"],
     ["src/reader/index.ts", "reader.js", "iife"],
     ["src/overlay/overlay.ts", "overlay.js", "iife"],
+    // Injected into the Scouty app's own pages only: passes on the app's "plan changed" notice.
+    ["src/app-bridge/index.ts", "app-bridge.js", "iife"],
   ];
   for (const [entry, file, format] of entries) {
     await build({ ...common, entryPoints: [entry], outfile: path.join(out, file), format, define: define(true) });

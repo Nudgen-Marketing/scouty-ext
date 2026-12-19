@@ -6,6 +6,27 @@ const SLUG = "synthetic-person-one";
 const campaignPath = (key: string): string => `/dashboard/proj_1/campaigns/camp_1?linkedin=${encodeURIComponent(key)}&person=person_1`;
 
 /** Connect, accept the first-run consent and start a capture of the tab. */
+/** Presses a button inside the panel's closed shadow root, as the user would (found through the DevTools protocol). */
+async function clickOverlay(rig: Browser, page: Page, action: string): Promise<void> {
+  type Node = { nodeId: number; nodeName: string; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
+  const session = await rig.context.newCDPSession(page);
+  const { root } = (await session.send("DOM.getDocument", { depth: -1, pierce: true })) as { root: Node };
+  let found: Node | null = null;
+  const visit = (node: Node, inside: boolean): void => {
+    if (found) return;
+    const here = inside || node.nodeName === "SCOUTY-CAPTURE-OVERLAY";
+    const attrs = node.attributes ?? [];
+    for (let i = 0; i < attrs.length; i += 2) if (here && attrs[i] === "data-action" && attrs[i + 1] === action) { found = node; return; }
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) visit(child, here);
+  };
+  visit(root, false);
+  if (!found) { await session.detach(); throw new Error(`no ${action} in the panel`); }
+  const { model } = (await session.send("DOM.getBoxModel", { nodeId: (found as Node).nodeId })) as { model: { border: number[] } };
+  await session.detach();
+  const [x1, y1, x2, , , y3] = model.border as [number, number, number, number, number, number];
+  await page.mouse.click((x1 + x2) / 2, (y1 + y3) / 2);
+}
+
 async function startCapture(rig: Browser, slug: string, from?: Page) {
   const { page, tabId } = await rig.openProfile(slug, "", from);
   const popup = await rig.openPopup(tabId);
@@ -296,6 +317,9 @@ test("extension below the minimum version: told to update, nothing is read", asy
 
 test("recently captured: offers what Scouty has, and Capture again reads the profile again", async ({ rig }) => {
   rig.stub.state.caps = { posts: 0, comments: 0, reactions: 0 };
+  // Without the coach route (an app before extension coach v1, or Scouty not answering it) the
+  // popup offers Capture as in 0.1, and the { recent } answer is what says the profile is known.
+  rig.stub.fail(/ext\/coach/, "500", 1000);
   const { page, popup } = await startCapture(rig, "no-activity-person");
   await expect(heading(popup)).toHaveText("Done");
   await popup.getByRole("button", { name: "Close", exact: true }).click();
@@ -304,12 +328,14 @@ test("recently captured: offers what Scouty has, and Capture again reads the pro
   await popup.getByRole("button", { name: "Capture", exact: true }).click();
   await expect(heading(popup)).toHaveText("Captured today");
   await expect(popup.getByRole("button", { name: "Open in Scouty" })).toBeVisible();
+  // The page never stays on the "Sending to Scouty…" drawn while Scouty was asked.
+  await expect.poll(() => rig.overlayText(page)).not.toContain("Sending to Scouty");
   // The { recent } answer names the app page (recent.appUrl). No app tab opened LinkedIn here:
   // "Open in Scouty" goes to the app tab already on that page, not a new tab.
-  const app = await rig.openApp("/dashboard?view=old");
+  const app = await rig.openApp("/dashboard/analytics/linkedin?view=old");
   const pages = rig.context.pages().length;
   await popup.getByRole("button", { name: "Open in Scouty" }).click();
-  await expect.poll(() => app.url()).toBe("http://scouty.test/dashboard?linkedin=no-activity-person");
+  await expect.poll(() => app.url()).toBe("http://scouty.test/dashboard/analytics/linkedin?linkedin=no-activity-person");
   expect(rig.context.pages().length).toBe(pages);
   expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/")).length).toBe(loads); // nothing was read
   expect(rig.stub.state.captures.size).toBe(1);
@@ -330,7 +356,7 @@ test("recently captured: offers what Scouty has, and Capture again reads the pro
   const before = rig.context.pages().length;
   await popup.getByRole("button", { name: "Open in Scouty" }).click();
   await expect.poll(() => campaign.url()).toBe(`http://scouty.test${campaignPath("no-activity-person")}`);
-  expect(app.url()).toBe("http://scouty.test/dashboard?linkedin=no-activity-person");
+  expect(app.url()).toBe("http://scouty.test/dashboard/analytics/linkedin?linkedin=no-activity-person");
   expect(rig.context.pages().length).toBe(before);
 });
 
@@ -483,4 +509,291 @@ test("Disconnect pressed twice: one sign-out, the grant revoked once, back to Ge
   await expect(heading(popup)).toHaveText("Get started with Scouty");
   expect(rig.stub.state.requests.filter((r) => r.path === "/oauth/revoke")).toHaveLength(1);
   expect([...rig.stub.state.grants.values()].every((grant) => grant.revoked)).toBe(true);
+});
+
+test("extension coach v1: the app's plan opens next to the profile with Copy; the quick check reads only the top of a profile", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  // Feature 1: "See results here" asks the app to write the plan and opens the panel on the page.
+  await popup.getByRole("button", { name: "See results here" }).click();
+  await expect(heading(popup)).toHaveText("Synthetic Person One");
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(true);
+  await expect.poll(() => rig.overlayText(page)).toContain("Send an invite with a note");
+  const panel = await rig.overlayText(page);
+  // Feature 3 first, every line dated; then the fit (feature 2's levels) and the plan with Copy.
+  // Redesign 2026-12-17: "Plan" with the steps done as a tag beside it, as in the popup.
+  for (const words of ["Why reach out now", "Fit with your offer", "Plan", "0 of 7 done", "Copy"]) expect(panel).toContain(words);
+  expect(panel).toMatch(/Why reach out now.*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}/s);
+  for (const gone of ["Your team", "What's new", "Mark “"]) expect(panel).not.toContain(gone);
+  // One analysis was started, in the app's plan shape.
+  const entry = rig.stub.state.coachByKey.get(SLUG)!;
+  expect(entry.run).toMatchObject({ status: "done" });
+  expect(entry.plan!.steps.map((s) => s.stepKey)).toContain("reply:next");
+  // Copy in the popup: the words go to the clipboard, nothing is sent anywhere.
+  const requests = rig.stub.state.requests.length;
+  await rig.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await popup.getByRole("button", { name: "Copy" }).first().click();
+  await expect(popup.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(rig.stub.state.requests.slice(requests).filter((r) => r.path !== "/api/linkedin/ext/coach" && r.path !== "/api/linkedin/ext/session")).toEqual([]);
+  // "Open in Scouty" from the plan: the page the app named for the profile, its coach sheet over the
+  // app's LinkedIn page (2026-12-17; it opened the app's home before), in a new app tab.
+  const opened = rig.context.waitForEvent("page");
+  await popup.getByRole("button", { name: "Open in Scouty" }).click();
+  const app = await opened;
+  await expect.poll(() => app.url()).toBe(`http://scouty.test/dashboard/analytics/linkedin?linkedin=${SLUG}`);
+  await app.close();
+  // Nothing more was read, and nothing was sent to LinkedIn.
+  expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/")).map((r) => r.path)).toEqual(rig.linkedin.pagesOf(SLUG));
+  expectReadOnly(rig, [SLUG]);
+  // A reload of the page (F5) brings the panel back next to the profile.
+  await page.reload();
+  await expect.poll(() => rig.overlayText(page)).toContain("Send an invite with a note");
+  // A page that wiped the panel (as a site may), once the reload's own checks are over: a popup
+  // opened now offers to show it again.
+  await page.waitForTimeout(4_500);
+  await page.evaluate(() => document.querySelector("scouty-capture-overlay")?.remove());
+  const reopened = await rig.openPopup(tabId);
+  await expect(reopened.getByRole("button", { name: "Show next to the profile" })).toBeVisible();
+  // Shown again from that popup, then closed from it. (The first popup refreshes on its own timer and
+  // may already have dropped its Close once the panel was wiped, so the steps use the fresh one.)
+  await reopened.getByRole("button", { name: "Show next to the profile" }).click();
+  await expect.poll(() => rig.overlayText(page)).toContain("Send an invite with a note");
+  await reopened.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(false);
+  await reopened.close();
+
+  // Feature 2: the quick check of another profile reads only its top page and makes no capture.
+  // (The harness finds a LinkedIn tab by its address, so the first one is closed.)
+  await page.close();
+  const other = await rig.openProfile("renamed-person");
+  const quick = await rig.openPopup(other.tabId);
+  await expect(heading(quick)).toHaveText("Capture this profile");
+  const before = rig.linkedin.requests.filter((r) => r.path.startsWith("/in/renamed-person")).length;
+  await quick.getByRole("button", { name: "Quick check first" }).click();
+  // The person read heads the answer (2026-12-19), with the fit as a tag beside the name.
+  await expect(heading(quick)).toHaveText("Synthetic Person One");
+  await expect(quick.locator("[data-slot='fit']")).toBeVisible();
+  await expect(quick.getByText("Fit with your offer", { exact: false })).toBeVisible();
+  expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/renamed-person")).length).toBe(before);
+  expectOnlyExpandClicks(await rig.clicks(other.page));
+  expect(rig.stub.state.captures.size).toBe(1);
+  await quick.getByRole("button", { name: "Not now" }).click();
+  await expect(heading(quick)).toHaveText("Capture this profile");
+  expect(rig.problems).toEqual([]);
+});
+
+test("a step ticked in Scouty shows in the panel as soon as its tab is back in front, and in the popup as soon as it opens (2026-12-18)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  await popup.getByRole("button", { name: "See results here" }).click();
+  await expect.poll(() => rig.overlayText(page)).toContain("0 of 7 done");
+  await popup.close();
+  // Ticked in the app, its tab in front; then back on the LinkedIn tab: no reload needed.
+  const app = await rig.openApp("/dashboard/analytics/linkedin");
+  await app.bringToFront();
+  rig.stub.state.coachByKey.get(SLUG)!.plan!.steps[0]!.status = "done";
+  await app.waitForTimeout(1_000);
+  await page.bringToFront();
+  await expect.poll(() => rig.overlayText(page), { timeout: 2_000 }).toContain("1 of 7 done");
+  // Ticked again, and the popup opened at once: it shows the kept plan without waiting for the app
+  // (2026-12-19), and the app's answer redraws it a moment later.
+  rig.stub.state.coachByKey.get(SLUG)!.plan!.steps[1]!.status = "done";
+  const again = await rig.openPopup(tabId);
+  await expect(heading(again)).toHaveText("Synthetic Person One");
+  await expect(again.locator("[data-slot='plan-count']")).toHaveText("2 of 7 done", { timeout: 2_000 });
+  expect(rig.problems).toEqual([]);
+});
+
+test("Scouty says a step was ticked: the plan is asked for at once, before the user is back; the panel and the popup are current on arrival (2026-12-19)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  await popup.getByRole("button", { name: "See results here" }).click();
+  await expect.poll(() => rig.overlayText(page)).toContain("0 of 7 done");
+  await popup.close();
+  // A distant app: every plan read takes 800 ms.
+  rig.stub.slow(/coach/, 800);
+  const app = await rig.openApp(`/dashboard/analytics/linkedin?linkedin=${SLUG}`);
+  await app.bringToFront();
+  await app.waitForTimeout(500);
+  const asks = () => rig.stub.state.requests.filter((r) => r.path === "/api/linkedin/ext/coach").length;
+  const before = asks();
+  // The app saves the tick, then tells its own page (scouty src/lib/linkedin/ext-bridge.ts).
+  rig.stub.state.coachByKey.get(SLUG)!.plan!.steps[0]!.status = "done";
+  await app.evaluate((key) => window.postMessage({ source: "scouty-app", type: "linkedin-plan-changed", profileKey: key }, location.origin), SLUG);
+  // Asked at once, while the user is still in Scouty.
+  await expect.poll(asks, { timeout: 2_000 }).toBeGreaterThan(before);
+  await app.waitForTimeout(1_200);
+  const switched = Date.now();
+  await page.bringToFront();
+  await expect.poll(() => rig.overlayText(page), { timeout: 600, intervals: [50] }).toContain("1 of 7 done");
+  const popupAt = Date.now();
+  const again = await rig.openPopup(tabId);
+  await expect(again.locator("[data-slot='plan-count']")).toHaveText("1 of 7 done", { timeout: 600 });
+  expect(Date.now() - switched).toBeLessThan(2_500);
+  expect(Date.now() - popupAt).toBeLessThan(1_500);
+  // Another site may not say so: a page outside Scouty's origin is never listened to.
+  const other = await rig.openProfile("renamed-person");
+  const beforeOther = asks();
+  rig.stub.state.coachByKey.get(SLUG)!.plan!.steps[1]!.status = "done";
+  await other.page.evaluate((key) => window.postMessage({ source: "scouty-app", type: "linkedin-plan-changed", profileKey: key }, location.origin), SLUG);
+  await other.page.waitForTimeout(1_000);
+  expect(asks()).toBe(beforeOther);
+  expect(rig.problems).toEqual([]);
+});
+
+test("Send feedback and Report a problem send to the Scouty team from the popup, and from the panel in a tab (2026-12-19)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  // The popup's header: the form in place of the screen; Send waits for words.
+  await popup.locator("header [data-action='reportProblem']").click();
+  await expect(popup.locator("[data-slot='feedback'] h1")).toHaveText("Report a problem");
+  await expect(popup.locator("[data-action='feedbackSend']")).toBeDisabled();
+  await popup.locator("textarea").fill("The panel did not update after a tick.");
+  await popup.locator("[data-action='feedbackSend']").click();
+  await expect(popup.locator("[data-slot='feedback'][data-phase='sent']")).toContainText("replies to tester@example.invalid");
+  expect(rig.stub.state.feedback).toEqual([expect.objectContaining({ kind: "problem", message: "The panel did not update after a tick.", browser: "chrome", screen: "doneComplete", version: expect.any(String) })]);
+  await popup.locator("[data-action='feedbackDone']").click();
+  await expect(heading(popup)).toHaveText("Done");
+  // Offline: the words stay and the address is shown; back online, Try again sends once.
+  await popup.locator("header [data-action='sendFeedback']").click();
+  await popup.locator("textarea").fill("Love it.");
+  // (The browser itself sends a POST again once when a kept-alive connection is cut, so the fault is set
+  // for more drops than the extension's two tries.)
+  rig.stub.fail(/feedback/, "drop", 4);
+  await popup.locator("[data-action='feedbackSend']").click();
+  await expect(popup.locator("[data-slot='feedback-error']")).toContainText("offline", { timeout: 10_000 });
+  rig.stub.clearFaults();
+  await expect(popup.locator("textarea")).toHaveValue("Love it.");
+  await popup.locator("[data-action='feedbackSend']").click();
+  await expect(popup.locator("[data-slot='feedback'][data-phase='sent']")).toBeVisible();
+  expect(rig.stub.state.feedback.map((item) => item.message)).toEqual(["The panel did not update after a tick.", "Love it."]);
+  // The header's Settings and the form take turns: Settings closes the form, the form closes Settings.
+  await popup.locator("header [data-action='reportProblem']").click();
+  await expect(popup.locator("[data-slot='feedback'] h1")).toHaveText("Report a problem");
+  // Each switch shows its screen at once (no old screen in between): Settings is kept from the opening.
+  await popup.locator("header [data-action='openSettings']").click();
+  await expect(heading(popup)).toHaveText("Settings", { timeout: 300 });
+  await expect(popup.locator("[data-slot='feedback']")).toHaveCount(0);
+  await popup.locator("header [data-action='sendFeedback']").click();
+  await expect(popup.locator("[data-slot='feedback'] h1")).toHaveText("Send feedback", { timeout: 300 });
+  await expect(popup.locator("header [data-action='closeSettings']")).toHaveCount(0);
+  await popup.locator("[data-action='feedbackCancel']").click();
+  await expect(heading(popup)).toHaveText("Done", { timeout: 300 });
+  await popup.locator("header [data-action='openSettings']").click();
+  await expect(heading(popup)).toHaveText("Settings", { timeout: 300 });
+  await popup.locator("header [data-action='closeSettings']").click();
+  await expect(heading(popup)).toHaveText("Done", { timeout: 300 });
+  // From the panel: the form opens in a tab of its own.
+  await popup.getByRole("button", { name: "See results here" }).click();
+  await expect.poll(() => rig.overlayText(page)).toContain("0 of 7 done");
+  // Over a plan in two columns, the form and Settings keep the popup's width: no resize while switching.
+  const frameWidth = () => popup.evaluate(() => Math.round(document.querySelector("[data-view]")!.getBoundingClientRect().width));
+  await expect.poll(frameWidth).toBe(800);
+  await popup.locator("header [data-action='reportProblem']").click();
+  expect(await frameWidth()).toBe(800);
+  await popup.locator("header [data-action='openSettings']").click();
+  await expect(heading(popup)).toHaveText("Settings", { timeout: 300 });
+  expect(await frameWidth()).toBe(800);
+  await popup.locator("header [data-action='closeSettings']").click();
+  await expect(popup.locator("[data-view]")).toHaveAttribute("data-layout", "wide", { timeout: 300 });
+  const opened = rig.context.waitForEvent("page");
+  await clickOverlay(rig, page, "sendFeedback");
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(tab.url()).toMatch(/popup\.html#feedback$/);
+  await expect(tab.locator("[data-slot='feedback'] h1")).toHaveText("Send feedback");
+  await tab.locator("textarea").fill("From the panel.");
+  await tab.locator("[data-action='feedbackSend']").click();
+  await expect(tab.locator("[data-slot='feedback'][data-phase='sent']")).toBeVisible();
+  expect(rig.stub.state.feedback.at(-1)).toMatchObject({ kind: "feedback", message: "From the panel.", screen: "panel" });
+  expect(rig.problems).toEqual([]);
+});
+
+test("a finished capture's screen goes when its tab moves to another profile: the popup shows that profile, the card goes (2026-12-18)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  await expect.poll(() => rig.overlayText(page)).toContain("Done");
+  await popup.close();
+  // Another page of the same profile: the result stays.
+  await page.goto(`http://linkedin.test/in/${SLUG}/details/experience/`);
+  await page.waitForTimeout(1_000);
+  const same = await rig.openPopup(tabId);
+  await expect(heading(same)).toHaveText("Done");
+  await same.close();
+  // Another profile in the same tab: the result goes; the popup shows that profile's own state.
+  await page.goto("http://linkedin.test/in/renamed-person/");
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(false);
+  const other = await rig.openPopup(tabId);
+  await expect(heading(other)).toHaveText("Capture this profile");
+  // Back on the captured profile: its own state (Captured today or its plan), not a stale "Done".
+  await page.goto(`http://linkedin.test/in/${SLUG}/`);
+  const back = await rig.openPopup(tabId);
+  await expect(heading(back)).not.toHaveText("Done");
+  expect(rig.problems).toEqual([]);
+});
+
+test("a finished capture's result goes too when LinkedIn moves to another profile without a page load (2026-12-18)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup, tabId } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  await expect.poll(() => rig.overlayText(page)).toContain("Done");
+  await popup.close();
+  // LinkedIn's application changes the address in place (history.pushState), as when a name is clicked.
+  await page.evaluate(() => history.pushState({}, "", "/in/someone-else/"));
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(false);
+  const other = await rig.openPopup(tabId);
+  await expect(heading(other)).toHaveText("Capture this profile");
+  expect(rig.problems).toEqual([]);
+});
+
+test("quick check without an offer in Scouty: the person read is named, the reason is said, and Add your website opens Scouty (2026-12-19)", async ({ rig }) => {
+  rig.stub.state.offer = false;
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  // The one-time notice is accepted with a first capture; the quick check is then on another profile.
+  const first = await startCapture(rig, SLUG);
+  await expect(heading(first.popup)).toHaveText("Done");
+  await first.popup.close();
+  await first.page.close();
+  const { page, tabId } = await rig.openProfile("renamed-person");
+  const popup = await rig.openPopup(tabId);
+  await expect(heading(popup)).toHaveText("Capture this profile");
+  await popup.getByRole("button", { name: "Quick check first" }).click();
+  // The page was read: its name is the title and its headline is under it.
+  await expect(heading(popup)).toHaveText("Synthetic Person One", { timeout: 30_000 });
+  await expect(popup.locator("[data-slot='headline']")).not.toBeEmpty();
+  await expect(popup.getByText("doesn't know what you sell yet", { exact: false })).toBeVisible();
+  await expect(popup.locator("[data-action='capture']")).toBeEnabled();
+  expect(rig.stub.state.captures.size).toBe(1);
+  // Add your website: the app's home, where the website is set.
+  const opened = rig.context.waitForEvent("page");
+  await popup.locator("[data-action='addWebsite']").click();
+  const app = await opened;
+  await app.waitForLoadState();
+  expect(new URL(app.url()).pathname).toBe("/dashboard");
+  // Once Scouty knows the offer, Check again judges the fit.
+  rig.stub.state.offer = true;
+  await popup.bringToFront();
+  await popup.locator("[data-action='quickCheck']").click();
+  await expect(popup.locator("[data-slot='fit']")).toBeVisible({ timeout: 30_000 });
+  await expect(heading(popup)).toHaveText("Synthetic Person One");
+  expectOnlyExpandClicks(await rig.clicks(page));
+  expect(rig.problems).toEqual([]);
+});
+
+test("a capture's result stays in its tab; a popup opened on another profile in another tab shows that profile (2026-12-19)", async ({ rig }) => {
+  rig.stub.state.caps = { posts: 5, comments: 5, reactions: 5 };
+  const { page, popup } = await startCapture(rig, SLUG);
+  await expect(heading(popup)).toHaveText("Done");
+  await popup.close();
+  const other = await rig.openProfile("renamed-person");
+  const second = await rig.openPopup(other.tabId);
+  await expect(heading(second)).toHaveText("Capture this profile");
+  await expect(second.getByRole("button", { name: "Quick check first" })).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => document.querySelector("scouty-capture-overlay") !== null)).toBe(false);
+  expect(rig.problems).toEqual([]);
 });

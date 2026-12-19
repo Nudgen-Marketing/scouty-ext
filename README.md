@@ -31,6 +31,12 @@ accounts that use them. See [PRIVACY.md](PRIVACY.md).
 > ([fixtures/README.md](fixtures/README.md)) is still open and settles the rest before any release.
 > All fixtures are synthetic.
 
+## Extension coach v1 (0.2)
+
+The app's plan next to the profile with Copy, why reach out now (dated signals), and a quick check
+before the full capture. Built against a stub; the two app routes are specified in
+[docs/FEATURES-v0.2.md](docs/FEATURES-v0.2.md), which also says how to try it with `npm run mock-api`.
+
 ## Architecture
 
 ```
@@ -87,6 +93,7 @@ Built popup size, per target (identical across targets apart from the build cons
 | `npm ci` | Install exactly the lockfile |
 | `npm run typecheck` / `npm run lint` | `tsc --noEmit` / `eslint .` |
 | `npm run build` | `dist/chrome`, `dist/edge`, `dist/firefox` (store builds, API `https://scouty.to`) |
+| `npm run mock-api` | A local stand-in for the app on `http://localhost:3000` with made-up plans (docs/FEATURES-v0.2.md) |
 | `npm run build:dev` | The same targets against `SCOUTY_API_ORIGIN` from `.env.local` (default `http://localhost:3000`), with the click log on: one line per capture in the background console and a collapsed Settings → **Developer** disclosure in the popup, never on a capture screen |
 | `npm test` | Unit, static, UI and contract layers |
 | `npm run test:e2e` | Builds `dist/e2e`, then the Playwright suite in Chromium against a mock LinkedIn and a stub of the capture API |

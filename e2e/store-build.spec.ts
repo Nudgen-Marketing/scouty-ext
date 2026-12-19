@@ -52,10 +52,11 @@ for (const target of ["chrome", "edge"] as const) {
       // No developer disclosure in a store build.
       await expect(popup.getByText("Developer")).toHaveCount(0);
       await expect(popup).toHaveTitle("Scouty B2B Prospector");
-      // The compiled Tailwind stylesheet applied: the primary button is the app's near-black.
+      // The compiled Tailwind stylesheet applied: the primary button is the Scouty blue.
       // Sign in is the primary button.
-      expect(await popup.getByRole("button", { name: "Sign in", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(24, 24, 27)");
-      expect(await popup.evaluate(() => document.body.getBoundingClientRect().width)).toBe(360);
+      // Redesign 2026-12-17: the main action in the Scouty blue (--brand-600); a screen without a plan is one column, 560 px wide.
+      expect(await popup.getByRole("button", { name: "Sign in", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(37, 88, 222)");
+      expect(await popup.evaluate(() => document.body.getBoundingClientRect().width)).toBe(560);
       expect(problems).toEqual([]);
     } finally {
       await context.close();

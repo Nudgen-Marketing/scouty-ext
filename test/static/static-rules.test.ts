@@ -20,8 +20,8 @@ const count = (text: string, pattern: RegExp): number => (text.match(new RegExp(
 
 const SRC = walk("src").filter((f) => /\.(ts|tsx)$/.test(f));
 const TARGETS = ["chrome", "edge", "firefox"] as const;
-const OWN_BUNDLES = ["background.js", "reader.js", "overlay.js"] as const;
-const INJECTED = ["reader.js", "overlay.js"] as const;
+const OWN_BUNDLES = ["background.js", "reader.js", "overlay.js", "app-bridge.js"] as const;
+const INJECTED = ["reader.js", "overlay.js", "app-bridge.js"] as const;
 
 const FETCH = /\bfetch\s*\(/;
 /** Strings that exist only in development builds: the click log's summary, storage keys, message and the Developer disclosure. */
@@ -43,6 +43,12 @@ const BANNED: [string, RegExp][] = [
 const POPUP_BANNED = BANNED.filter(([name]) => ["XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "new Image", "document.cookie", "localStorage", "sessionStorage", "indexedDB", "cookies API", "webRequest API", "storage.sync", "eval(", "new Function", "dynamic import(", "importScripts", "window.open", "location.assign", "location.replace"].includes(name));
 
 describe("source rules (src/)", () => {
+  it("app-bridge.js is injected in one place, and only into a page on the Scouty app's origin", () => {
+    const index = code("src/background/index.ts");
+    expect(count(index, /app-bridge\.js/)).toBe(1);
+    expect(index).toMatch(/new URL\(url\)\.origin !== API_ORIGIN\) return;\s*await ext\.scripting\.executeScript\(\{ target: \{ tabId \}, files: \["app-bridge\.js"\] \}\)/);
+  });
+
   it("fetch is called only in background/api.ts", () => {
     expect(SRC.filter((f) => FETCH.test(code(f)))).toEqual(["src/background/api.ts"]);
   });
@@ -51,7 +57,7 @@ describe("source rules (src/)", () => {
     for (const [name, pattern] of INTERACT) {
       // The popup is the extension's own page and may move focus to its own title; nothing that
       // runs in the LinkedIn page (reader, overlay) may, outside interactions.ts.
-      const allowed = name === ".focus(" ? ["src/popup/PopupView.tsx"] : ["src/reader/interactions.ts"];
+      const allowed = name === ".focus(" ? ["src/popup/PopupView.tsx", "src/popup/FeedbackForm.tsx"] : ["src/reader/interactions.ts"];
       const hits = SRC.filter((f) => pattern.test(code(f)));
       for (const hit of hits) expect(allowed, `${name} in ${hit}`).toContain(hit);
     }
@@ -122,7 +128,14 @@ describe.each(TARGETS)("built bundles: dist/%s", (target) => {
     expect(count(bundle("reader.js"), /\.click\s*\(/)).toBe(1);
     expect(count(bundle("reader.js"), /scrollBy/)).toBe(1);
     expect(bundle("reader.js")).not.toMatch(/dispatchEvent|scrollTo|scrollIntoView|\.focus\s*\(/);
-    for (const file of ["overlay.js", "background.js"]) for (const [name, pattern] of INTERACT) expect(pattern.test(bundle(file)), `${name} in ${file}`).toBe(false);
+    for (const file of ["overlay.js", "background.js", "app-bridge.js"]) for (const [name, pattern] of INTERACT) expect(pattern.test(bundle(file)), `${name} in ${file}`).toBe(false);
+  });
+
+  it("the listener on Scouty's own pages reads nothing of the page and passes on one notice (2026-12-19)", () => {
+    const text = bundle("app-bridge.js");
+    expect(text).not.toMatch(/document\.|querySelector|innerText|textContent|getElement|\.value\b/);
+    expect(count(text, /sendMessage\s*\(/)).toBe(1);
+    expect(text).toContain('"app:planChanged"');
   });
 
   it.each(BANNED)("%s is in none of the extension's own bundles", (_name, pattern) => {
@@ -139,7 +152,8 @@ describe.each(TARGETS)("built bundles: dist/%s", (target) => {
       expect(text, file).not.toMatch(/node_modules|react-dom|react\/jsx|createRoot|--tw-|tailwindcss v|@layer/i);
       // esbuild names each bundled module in a comment; all of them are this repository's files.
       const modules = [...text.matchAll(/^\s*\/\/ ((?:src|inline-css:)[^\n]*)$/gm)].map((m) => m[1]!);
-      expect(modules.length).toBeGreaterThan(2);
+      // The Scouty page listener is its own file and ext.ts; every other bundle has more.
+      expect(modules.length).toBeGreaterThan(file === "app-bridge.js" ? 1 : 2);
       for (const module of modules) expect(module).toMatch(/^(src\/|inline-css:)/);
       expect([...text.matchAll(/^\s*\/\/ (node_modules\/[^\n]*)$/gm)]).toEqual([]);
     }

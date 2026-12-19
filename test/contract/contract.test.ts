@@ -107,8 +107,11 @@ describe("the extension's builders produce the valid example shapes", () => {
   });
 });
 
-/** The app pages a capture may name: the dashboard, or a campaign in a project. */
-const APP_PATH = /^\/dashboard(\/[^/]+\/campaigns\/[^/]+)?$/;
+/**
+ * The app pages a capture may name: the LinkedIn page (the app's generic link since 2026-12-17), the
+ * dashboard (before, and in the protocol-v1 fixtures), or a campaign in a project.
+ */
+const APP_PATH = /^\/dashboard(\/analytics\/linkedin|\/[^/]+\/campaigns\/[^/]+)?$/;
 
 describe("every example gets its recorded outcome from the stub that implements section 5", () => {
   type Session = { stub: StubApi; headers: Record<string, string>; id: string };
