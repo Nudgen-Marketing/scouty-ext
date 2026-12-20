@@ -601,8 +601,23 @@
   font-size: 12px;
   flex: none;
 }
+.quote {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--brand-300);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.card--mini .quote {
+  max-height: 160px;
+  overflow-y: auto;
+}
 .btn--copy {
-  align-self: center;
+  align-self: flex-start;
   border-color: var(--brand-300);
   background: var(--blue-wash);
   color: var(--primary-strong);

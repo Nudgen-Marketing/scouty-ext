@@ -124,6 +124,8 @@ function renderSection(section: ViewSection, onAction: OnAction, fitTagShown = f
           entry.badge ? el("span", { class: "date-tag" }, entry.badge) : null,
           entry.step?.next ? el("span", { class: "badge" }, t("nextStep")) : null),
         note ? el("p", { class: "text" }, note) : null,
+        // The words Copy writes, shown in full so they are read before they are sent.
+        entry.copy ? el("blockquote", { class: "quote", "data-slot": "quote" }, entry.copy.text) : null,
       ));
       if (entry.copy) {
         const copy = entry.copy;

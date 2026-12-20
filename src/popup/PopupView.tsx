@@ -64,10 +64,11 @@ function SectionItem({ entry, inPlan, onAction }: { entry: ViewItem; inPlan: boo
           {next ? <span data-slot="next" className="ml-2 rounded-full bg-brand-600 px-2 py-px align-middle text-[11px] font-semibold text-white">{t("nextStep")}</span> : null}
         </p>
         {note ? <p className="text-[13px] break-words text-muted-foreground">{note}</p> : null}
+        {entry.copy ? <blockquote data-slot="quote" className="mt-1.5 rounded-md border-l-2 border-brand-300 bg-card px-3 py-2 text-[13px] whitespace-pre-wrap break-words text-foreground">{entry.copy.text}</blockquote> : null}
       </div>
       {entry.copy ? (
         <Button variant="outline" size="sm" data-action="copyText" aria-live="polite"
-          className={cn("self-center border-brand-300 font-semibold text-primary-strong", BLUE_WASH)}
+          className={cn("self-start border-brand-300 font-semibold text-primary-strong", BLUE_WASH)}
           onClick={() => { onAction("copyText", entry.copy!.text); setCopied(true); }}>
           <Icon name={copied ? "check" : "copy"} />
           {copied ? entry.copy.done : entry.copy.label}

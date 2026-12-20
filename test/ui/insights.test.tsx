@@ -138,6 +138,9 @@ describe("the popup", () => {
     const node = mount(state(), onAction);
     expect(node.querySelectorAll("[data-action='toggleStep']")).toHaveLength(0);
     const copy = node.querySelector<HTMLButtonElement>("[data-action='copyText']")!;
+    // The words Copy writes are on screen, in full, in the same step, before they are copied (2026-12-20).
+    expect(copy.closest("li")!.querySelector("[data-slot='quote']")!.textContent).toBe(SAMPLE_COACH.plan!.steps[2]!.text);
+    expect(node.querySelectorAll("[data-slot='quote']")).toHaveLength(1);
     act(() => copy.click());
     expect(onAction.mock.calls).toEqual([["copyText", SAMPLE_COACH.plan!.steps[2]!.text]]);
     expect(copy.textContent).toBe("Copied");
@@ -153,6 +156,8 @@ describe("the panel on the page", () => {
     expect(card.getAttribute("data-view")).toBe("insights");
     expect([...card.querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section"))).toEqual(["timing", "fit", "plan"]);
     const copy = card.querySelector<HTMLButtonElement>("[data-action='copyText']")!;
+    expect(copy.closest("li")!.querySelector("[data-slot='quote']")!.textContent).toBe(SAMPLE_COACH.plan!.steps[2]!.text);
+    expect(card.querySelectorAll("[data-slot='quote']")).toHaveLength(1);
     copy.click();
     expect(onAction.mock.calls).toEqual([["copyText", SAMPLE_COACH.plan!.steps[2]!.text]]);
     expect(copy.textContent).toBe("Copied");
