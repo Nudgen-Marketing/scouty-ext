@@ -574,7 +574,9 @@ test("extension coach v1: the app's plan opens next to the profile with Copy; th
   // The person read heads the answer (2026-12-19), with the fit as a tag beside the name.
   await expect(heading(quick)).toHaveText("Synthetic Person One");
   await expect(quick.locator("[data-slot='fit']")).toBeVisible();
-  await expect(quick.getByText("Fit with your offer", { exact: false })).toBeVisible();
+  // A first look, worded apart from the full analysis's fit (2026-12-20).
+  await expect(quick.getByText("First look at the fit", { exact: false })).toBeVisible();
+  await expect(quick.getByText("Fit with your offer", { exact: false })).toHaveCount(0);
   expect(rig.linkedin.requests.filter((r) => r.path.startsWith("/in/renamed-person")).length).toBe(before);
   expectOnlyExpandClicks(await rig.clicks(other.page));
   expect(rig.stub.state.captures.size).toBe(1);
