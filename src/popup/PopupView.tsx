@@ -104,6 +104,12 @@ function SectionBlock({ section, onAction }: { section: ViewSection; onAction: O
             </>
           ) : null}
         </div>
+        {section.notice ? (
+          <div data-slot="plan-notice" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-pill-waiting-bg px-4 py-2.5 text-[13px] text-pill-waiting-fg">
+            <span className="min-w-0 flex-1 basis-48 break-words">{section.notice.text}</span>
+            {section.notice.action ? <ActionButton action={section.notice.action} onAction={onAction} className="text-[13px] font-semibold" /> : null}
+          </div>
+        ) : null}
         {items}
       </section>
     );

@@ -149,6 +149,34 @@ describe("the popup", () => {
   });
 });
 
+describe("writing the plan again (app 2026-12-20)", () => {
+  // Several popups in one test: each goes before the next (the afterEach removes only the last).
+  const unmount = () => { act(() => root?.unmount()); container?.remove(); container = null; };
+  it("says why at the top of the plan and offers Update the plan, in the popup and the panel; nothing without refresh", () => {
+    for (const [refresh, words] of [["newVersion", "Scouty can now add dated reasons to reach out"], ["changed", "Something changed since this plan was written"]] as const) {
+      const onAction = vi.fn();
+      const node = mount(state({ refresh }), onAction);
+      const notice = node.querySelector("[data-section='plan'] [data-slot='plan-notice']")!;
+      expect(notice.textContent).toContain(words);
+      act(() => notice.querySelector<HTMLButtonElement>("[data-action='startPlan']")!.click());
+      expect(onAction.mock.calls).toEqual([["startPlan"]]);
+      const panelAction = vi.fn();
+      const card = renderOverlay(viewFor(state({ refresh }, { panel: true })), panelAction);
+      const inPanel = card.querySelector("[data-section='plan'] [data-slot='plan-notice']")!;
+      expect(inPanel.textContent).toContain(words);
+      inPanel.querySelector<HTMLButtonElement>("[data-action='startPlan']")!.click();
+      expect(panelAction.mock.calls).toEqual([["startPlan"]]);
+      unmount();
+    }
+    expect(mount(state(), vi.fn()).querySelector("[data-slot='plan-notice']")).toBeNull();
+  });
+  it("with no analyses left, says so instead of offering the button", () => {
+    const notice = mount(state({ refresh: "newVersion", canStart: false }), vi.fn()).querySelector("[data-slot='plan-notice']")!;
+    expect(notice.textContent).toContain("No plans left for now");
+    expect(notice.querySelector("[data-action='startPlan']")).toBeNull();
+  });
+});
+
 describe("the panel on the page", () => {
   it("draws the same groups on the right, with Copy; axe", async () => {
     const onAction = vi.fn();

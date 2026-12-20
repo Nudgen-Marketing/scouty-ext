@@ -251,6 +251,19 @@ describe("the plan (feature 1) and why now (feature 3)", () => {
     const checked = validateCoach(view, Date.UTC(2026, 11, 14));
     expect(checked.ok && checked.value.timing.map((s) => s.text)).toEqual(["Dated", "Month only"]);
   });
+
+  it("refresh (app 2026-12-20): kept for a plan, null when absent, unknown or without a plan", () => {
+    const plan = { id: "plan_1", summary: "", leadLanguage: "en", nextStepId: null, steps: [] };
+    const refreshOf = (extra: Record<string, unknown>) => {
+      const checked = validateCoach({ ...r0(), ...extra });
+      return checked.ok ? checked.value.refresh : "refused";
+    };
+    expect(refreshOf({ plan, refresh: "changed" })).toBe("changed");
+    expect(refreshOf({ plan, refresh: "newVersion" })).toBe("newVersion");
+    expect(refreshOf({ plan })).toBeNull();
+    expect(refreshOf({ plan, refresh: "somethingNew" })).toBeNull();
+    expect(refreshOf({ refresh: "changed" })).toBeNull();
+  });
 });
 
 function r0() {

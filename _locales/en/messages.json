@@ -608,5 +608,17 @@
   "actionCheckAgain": {
     "message": "Check again",
     "description": "Quick check without an offer: runs the quick check again (after adding the website)."
+  },
+  "planRefreshChanged": {
+    "message": "Something changed since this plan was written, so it may be out of date.",
+    "description": "Top of the plan: the lead replied, a new capture, or the campaign changed since the plan was written."
+  },
+  "planRefreshNewVersion": {
+    "message": "Scouty can now add dated reasons to reach out, like a new role or a recent post.",
+    "description": "Top of the plan: the plan was written before Scouty read 'why reach out now'; nothing else changed. Optional."
+  },
+  "actionUpdatePlan": {
+    "message": "Update the plan",
+    "description": "Writes the plan again (one analysis from today's allowance)."
   }
 }

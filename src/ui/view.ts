@@ -39,6 +39,11 @@ export type ViewSection = {
    * updating: Scouty said the plan changed there and its new answer is not in yet (the tag says so).
    */
   progress: { done: number; total: number; updating?: boolean } | null;
+  /**
+   * The plan's only: a line at the top of the plan saying it can be written again and why, with the
+   * action that does it (null when the workspace has no analyses left today).
+   */
+  notice?: { text: string; action: ViewAction | null } | null;
 };
 
 export type View = {
@@ -189,6 +194,7 @@ function coachSections(coach: CoachView, updating = false): ViewSection[] {
     const doneCount = plan.steps.filter((step) => step.status !== "todo").length;
     sections.push({
       id: "plan", heading: t("sectionPlan", doneCount, plan.steps.length), progress: { done: doneCount, total: plan.steps.length, ...(updating ? { updating: true } : {}) },
+      notice: planNotice(coach),
       items: plan.steps.map((step) => ({
         text: step.title,
         note: step.status === "done" ? t("stepDone") : step.status === "skipped" ? t("stepSkipped") : step.rationale || null,
@@ -199,6 +205,16 @@ function coachSections(coach: CoachView, updating = false): ViewSection[] {
     });
   }
   return sections;
+}
+
+/**
+ * Writing the plan again, offered at the top of the plan (2026-12-20): a must when something it was
+ * written from changed, an offer when only a newer analysis would add the dated reasons to reach out.
+ */
+function planNotice(coach: CoachView): ViewSection["notice"] {
+  if (!coach.refresh) return null;
+  const text = t(coach.refresh === "changed" ? "planRefreshChanged" : "planRefreshNewVersion");
+  return { text: coach.canStart ? text : `${text} ${t("noAllowance")}`, action: coach.canStart ? action("startPlan", "actionUpdatePlan", "link") : null };
 }
 
 /** What the insights screen says and offers, by where the app is with the plan. */

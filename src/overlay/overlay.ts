@@ -105,6 +105,12 @@ function renderSection(section: ViewSection, onAction: OnAction, fitTagShown = f
     head.append(el("span", { class: "plan-count", "aria-live": "polite" }, planCountLabel(section.progress)), el("div", { class: "plan-bar", "aria-hidden": "true" }, fill));
   }
   const box = el("section", { class: "group", "data-section": section.id, "aria-label": section.heading }, head);
+  if (section.notice) {
+    const notice = section.notice;
+    const button = notice.action ? el("button", { type: "button", class: "btn btn--link", "data-action": notice.action.id }, notice.action.label) : null;
+    button?.addEventListener("click", () => onAction(notice.action!.id));
+    box.append(el("div", { class: "plan-notice", "data-slot": "plan-notice" }, el("span", {}, notice.text), button));
+  }
   // The plan screen's fit: the level is the tag beside the name, so the card holds the reason and the matches.
   if (section.id === "fit" && fitTagShown) {
     const [level, ...matches] = section.items;

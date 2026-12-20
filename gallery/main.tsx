@@ -10,7 +10,7 @@ import { PopupView } from "../src/popup/PopupView";
 import { useMessages } from "../src/ui/i18n";
 import tokensCss from "../src/ui/tokens.css?inline";
 import { viewFor } from "../src/ui/view";
-import { OFF_PROFILE_SAMPLES, OVERLAY_SAMPLES, QUICK_ANSWER_SAMPLES, SAMPLES } from "./samples";
+import { OFF_PROFILE_SAMPLES, OVERLAY_SAMPLES, QUICK_ANSWER_SAMPLES, REFRESH_SAMPLES, SAMPLES } from "./samples";
 
 useMessages(messages);
 const THEMES = ["light", "dark"] as const;
@@ -52,6 +52,21 @@ function Gallery() {
             <div className="flex flex-wrap items-start gap-6">
               {THEMES.map((theme) => (
                 <div key={theme} data-theme={theme} data-frame="popup-off-profile" data-state={state.kind} className="w-fit overflow-hidden rounded-lg border border-border bg-background text-foreground">
+                  <PopupView view={viewFor(state)} onAction={() => undefined} />
+                </div>
+              ))}
+            </div>
+          </figure>
+        ))}
+      </section>
+      <section aria-label="Plans to write again" className="grid gap-8">
+        <h2 className="text-lg font-semibold">Plans the app offers to write again</h2>
+        {REFRESH_SAMPLES.map((state, i) => (
+          <figure key={i} className="m-0 grid gap-2">
+            <figcaption className="text-sm font-medium">insights, {state.kind === "insights" ? `${state.coach.refresh}${state.coach.canStart ? "" : ", no analyses left"}` : ""}</figcaption>
+            <div className="flex flex-wrap items-start gap-6">
+              {THEMES.map((theme) => (
+                <div key={theme} data-theme={theme} data-frame="popup-refresh" data-state={state.kind === "insights" ? `refresh-${state.coach.refresh}${state.coach.canStart ? "" : "-full"}` : state.kind} className="w-fit overflow-hidden rounded-lg border border-border bg-background text-foreground">
                   <PopupView view={viewFor(state)} onAction={() => undefined} />
                 </div>
               ))}

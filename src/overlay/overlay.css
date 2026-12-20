@@ -601,6 +601,22 @@
   font-size: 12px;
   flex: none;
 }
+.plan-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--pill-waiting-bg);
+  color: var(--pill-waiting-fg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.plan-notice > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
 .quote {
   margin: 6px 0 0;
   padding: 8px 12px;

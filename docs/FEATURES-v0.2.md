@@ -44,6 +44,13 @@ plan; or "writing the plan", "write the plan", "try again", "confirm in Scouty")
 and opens the panel. Opening the popup on a profile the workspace captured shows the coach screen
 instead of "Capture this profile".
 
+**Writing the plan again (2026-12-20).** The coach answer may carry `refresh`: `"changed"` when
+something the plan was written from changed (a new capture, the campaign, a reply), `"newVersion"`
+when only a newer analysis would add to it (a plan written before "why reach out now"; the app no
+longer calls such a plan stale), else `null` (also when absent: older apps). The plan card then opens
+with one line saying why and **Update the plan** (`startPlan`, one analysis from the daily
+allowance); with no analyses left the line says so instead of offering the button.
+
 ## App side, route 1: `POST /api/linkedin/ext/coach` (features 1 and 3)
 
 New file `src/app/api/linkedin/ext/coach/route.ts`, like `ext/session/route.ts` (`extensionAuth`,

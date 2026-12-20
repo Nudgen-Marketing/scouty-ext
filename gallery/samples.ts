@@ -13,6 +13,7 @@ export const SAMPLE_COACH: CoachView = {
   analyzedAt: "2026-12-12T09:00:00.000Z",
   canStart: true,
   planWithheld: false,
+  refresh: null,
   summary: "Leads a sales team of eight and writes often about outbound tools.",
   fit: { level: "strong", reason: "Leads sales at a software company, the buyers this offer is for.", matches: ["Leads a team of eight sales reps", "Writes about outbound tooling"] },
   timing: [
@@ -93,6 +94,13 @@ export const OVERLAY_SAMPLES: readonly UiState[] = [
   SAMPLES[7]!,
   { kind: "capturing", section: "experience", count: 0, cap: 0, loading: true, minutesLeft: 2, workspace, steps: [{ section: "profile", status: "done" }, { section: "experience", status: "current" }, { section: "skills", status: "waiting" }, { section: "posts", status: "waiting" }] },
   SAMPLES[8]!, SAMPLES[9]!, SAMPLES[10]!, SAMPLES[12]!, SAMPLES[15]!, SAMPLES[25]!,
+];
+
+/** A plan the app offers to write again (2026-12-20): a newer analysis would add to it, something it was written from changed, no analyses left. */
+export const REFRESH_SAMPLES: UiState[] = [
+  { kind: "insights", workspace, panel: false, coach: { ...SAMPLE_COACH, timing: [], refresh: "newVersion" } },
+  { kind: "insights", workspace, panel: false, coach: { ...SAMPLE_COACH, refresh: "changed" } },
+  { kind: "insights", workspace, panel: false, coach: { ...SAMPLE_COACH, timing: [], refresh: "newVersion", canStart: false } },
 ];
 
 /** The quick check's answers without a judgement (2026-12-19): no offer known, nothing on the page. */

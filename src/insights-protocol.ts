@@ -45,6 +45,13 @@ export type CoachView = {
   fit: Fit | null;
   timing: TimingSignal[];
   plan: Plan | null;
+  /**
+   * Whether the app offers to write the plan again (app 2026-12-20): "changed" when something it was
+   * written from changed, "newVersion" when only a newer analysis would add to it (the dated reasons
+   * to reach out now); null otherwise. Optional on the wire: an app without it, or a value this
+   * extension does not know, reads as null.
+   */
+  refresh: "changed" | "newVersion" | null;
   appUrl: string;
 };
 
@@ -171,7 +178,8 @@ export function validateCoach(v: unknown, now: number = Date.now()): Checked<Coa
     ok: true,
     value: {
       person, run, analyzedAt: v.analyzedAt as string | null, canStart: v.canStart, planWithheld: v.planWithheld,
-      summary: v.summary as string | null, fit, timing: timing.slice(0, COACH_LIMITS.timing), plan, appUrl: v.appUrl,
+      summary: v.summary as string | null, fit, timing: timing.slice(0, COACH_LIMITS.timing), plan,
+      refresh: plan && (v.refresh === "changed" || v.refresh === "newVersion") ? v.refresh : null, appUrl: v.appUrl,
     },
   };
 }
