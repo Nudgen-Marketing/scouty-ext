@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../../src/messages";
 import { SAMPLE_COACH } from "../../gallery/samples";
-import { HOST_TAG, OFFLINE_RECHECK_MS, PANEL_REFRESH_MS, startOverlay } from "../../src/overlay/overlay";
+import { HOST_TAG, OFFLINE_RECHECK_MS, PANEL_REFRESH_MS, PROFILE_WATCH_MS, startOverlay } from "../../src/overlay/overlay";
 import type { UiState } from "../../src/ui/state";
 
 type Runtime = { sendMessage: (message: Message) => Promise<unknown>; onMessage: { addListener: ReturnType<typeof vi.fn> } };
@@ -105,6 +105,38 @@ describe("overlay after a background restart (deviation 28)", () => {
     listener({ type: "overlay:remove" });
     looks[0]!.fn();
     expect(asked).toHaveLength(2);
+  });
+
+  it("asks again at most once a minute as a backstop: Scouty's plan-changed notice brings changes at once (2026-12-20)", () => {
+    expect(PANEL_REFRESH_MS).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("takes the plan down once LinkedIn moves the tab to another page, and drops a late answer for the profile it left (2026-12-20)", async () => {
+    const panel: UiState = { kind: "insights", workspace: "W", panel: true, coach: SAMPLE_COACH };
+    history.replaceState(null, "", "/in/synthetic-person-one/");
+    try {
+      answers.push(panel);
+      await start();
+      expect(host()).not.toBeNull();
+      const watch = timers.filter((t) => t.ms === PROFILE_WATCH_MS);
+      expect(watch).toHaveLength(1);
+      // Same profile: nothing happens.
+      watch[0]!.fn();
+      expect(host()).not.toBeNull();
+      // The feed: the plan goes at once, and the background is asked what this page shows now.
+      let resolveAnswer: (value: unknown) => void = () => undefined;
+      runtime().sendMessage = () => new Promise((resolve) => { resolveAnswer = resolve; });
+      history.pushState(null, "", "/feed/");
+      watch[0]!.fn();
+      expect(host()).toBeNull();
+      // An answer computed for the old profile arrives after the page moved on again: dropped.
+      history.pushState(null, "", "/in/someone-else/");
+      resolveAnswer(panel);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(host()).toBeNull();
+    } finally {
+      history.replaceState(null, "", "/");
+    }
   });
 
   it("leaves the page when the extension was reloaded (context invalidated): overlay removed, no more rechecks", async () => {

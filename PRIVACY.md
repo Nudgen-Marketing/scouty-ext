@@ -15,17 +15,20 @@ messages, contacts or feed, and it reads nothing until you press Capture or Quic
 person at a time. The only background work it does is finishing sending a capture you started (see "When"
 below).
 
-Two smaller things also happen only because of what you do. When you open the extension's window on
-the profile of a person your workspace has already captured, it sends that profile's address (never
-its content) to Scouty to show the plan Scouty wrote for them, with why now is a good moment and each
-text ready to copy; Copy puts a text on your clipboard and sends nothing. When you press Quick check,
+Two smaller things also happen only because of what you do. Once you have accepted the first-run
+notice, opening the extension's window on a profile sends that profile's address (never its content)
+to Scouty, to ask whether your workspace has a plan for that person; Scouty answers only for a person
+your workspace has already captured, and the extension then shows the plan, with why now is a good
+moment and each text ready to copy. While that plan is shown beside the profile, the extension asks
+again when you come back to the tab and at most once a minute. Copy puts a text on your clipboard and
+sends nothing. When you press Quick check,
 it reads only the top of the profile page you are on (the name, headline and first sections) and
 sends that to Scouty, which asks its AI provider how well the person fits your offer: no capture is
 made, and neither Scouty nor your workspace keeps what was read.
 
 When you write to the Scouty team with Send feedback or Report a problem, the extension sends your
 message to Scouty with your Scouty account, the extension's version, your browser and the name of the
-screen you were on (never anything read from the network), and Scouty emails it to its team, who reply
+screen you were on (never anything read from the social network), and Scouty emails it to its team, who reply
 to your account's address. On Scouty's own pages, the extension listens for one notice from the Scouty
 app, that a plan changed there (it carries the profile's address and nothing else), so the plan shown
 next to the profile is current when you come back; it reads nothing else of those pages.
@@ -67,9 +70,9 @@ this extension at your own risk.
 | Question | Answer |
 | --- | --- |
 | Which pages are read | Six pages of the one person you chose: the profile, its experience and skills detail pages, and the posts, comments and reactions activity pages. A Quick check reads only the top of the profile page you are on. Never the contact-info overlay, your messages, your feed or any other page. |
-| When | Only after you press Capture or Quick check, in the tab you are looking at. Opening the extension's window on a captured person's profile sends only that profile's address, to show Scouty's plan. Nothing is ever read in the background. The only background work is finishing a capture you started: if sending it fails (for example while you are offline), the extension keeps what was already read, in memory, and tries sending it again while the browser stays open, for up to 20 minutes; after that it is deleted. |
+| When | Only after you press Capture or Quick check, in the tab you are looking at. Opening the extension's window on a profile (once the first-run notice was accepted) sends only that profile's address, to ask whether Scouty has a plan for that person; a plan shown beside the profile asks again when you return to the tab and at most once a minute. Nothing is ever read in the background. The only background work is finishing a capture you started: if sending it fails (for example while you are offline), the extension keeps what was already read, in memory, and tries sending it again while the browser stays open, for up to 20 minutes; after that it is deleted. |
 | Where it is sent | Only to the Scouty app (`https://scouty.to`). The extension has no other network destination and sends no analytics. A message you write with Send feedback or Report a problem goes there too, and on to the Scouty team by email. |
-| What is stored in the browser | Your Scouty connection, which is authentication information: a short-lived Scouty access token in memory and a refresh token in the extension's local storage, both in the browser's extension storage only and sent only to Scouty. Also the fact that you accepted the first-run notice. Captured content is held in memory only while it is being sent. |
+| What is stored in the browser | Your Scouty connection, which is authentication information: a short-lived Scouty access token in memory and a refresh token in the extension's local storage, both in the browser's extension storage only and sent only to Scouty. Also the fact that you accepted the first-run notice; for the browser session only, Scouty's last answers about the profiles you opened, the last Quick check result, and a feedback message you started but did not send (all gone when the browser closes). Captured content is held in memory only while it is being sent. |
 | Data types declared to the stores | Website content and personally identifying information (the captured person's profile and activity), and authentication information (the Scouty access token and refresh token above). Chrome Web Store data usage: "Personally identifiable information", "Website content" and "Authentication information". Firefox `data_collection_permissions`: `websiteContent`, `personallyIdentifyingInfo` and `authenticationInfo`. |
 | Permissions | `scripting` to read the page you chose; `storage` for the items above; `identity` to sign you in to Scouty; `alarms` to try sending a capture you started again after a failure, even when the browser has paused the extension's background; access to the supported network's profile pages (`/in/*`, the only pages read; the manifest's host permission names the site) and to the Scouty origin (the only place data is sent; on its pages the extension also listens for the app's "plan changed" notice, and reads nothing else). |
 | Remote code | None. Everything the extension runs is in the package. |

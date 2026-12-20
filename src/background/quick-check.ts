@@ -8,6 +8,7 @@ import type { ProfileContent } from "../protocol";
 import type { ReaderArgs, ReaderResult } from "../messages";
 import { profileFromUrl } from "../profile-key";
 import type { Api } from "./api";
+import { ApiError, NetworkError } from "./api";
 
 export const QUICK_KEY = "quick.v1";
 /** Only the top of the profile goes to Scouty: what the app's quick check reads (scouty quick-fit.ts QUICK_CLAMPS). */
@@ -37,7 +38,27 @@ export type QuickState =
   | { phase: "reading" | "checking"; tabId: number; profileKey: string; url: string; startedAt: number }
   /** person: the name and headline just read (shown with the answer, so it is plain what was read). */
   | { phase: "done"; tabId: number; profileKey: string; fit: Fit; why?: QuickWhy | null; person?: { name: string | null; headline: string | null } }
-  | { phase: "failed"; tabId: number; profileKey: string };
+  /**
+   * reason (2026-12-20): what went wrong, so the screen says what to do: wait (tooMany, with the
+   * app's Retry-After), get back online, or nothing (failed). notReady (an app without the route, or
+   * the coach turned off) also hides Quick check for a day.
+   */
+  | { phase: "failed"; tabId: number; profileKey: string; reason?: QuickFailure; retryAfterSeconds?: number };
+
+export type QuickFailure = "tooMany" | "offline" | "notReady" | "failed";
+/** How long an app that cannot answer quick checks keeps the button hidden. */
+export const QUICK_NOT_READY_MS = 24 * 60 * 60 * 1000;
+const NOT_READY_KEY = "quick.notReady.v1";
+
+/** Why a quick check's request failed, as the feedback form reads the same errors. */
+export function quickFailure(error: unknown): { reason: QuickFailure; retryAfterSeconds?: number } {
+  if (error instanceof NetworkError) return { reason: "offline" };
+  if (error instanceof ApiError) {
+    if (error.status === 429) return { reason: "tooMany", ...(error.retryAfterMs ? { retryAfterSeconds: Math.ceil(error.retryAfterMs / 1000) } : {}) };
+    if (error.status === 404 || error.status === 405 || error.code === "LINKEDIN_DISABLED" || error.code === "LINKEDIN_NOT_AVAILABLE") return { reason: "notReady" };
+  }
+  return { reason: "failed" };
+}
 
 type Store = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; remove(key: string): Promise<void> };
 export type QuickDeps = {
@@ -72,6 +93,12 @@ export function createQuickCheck(deps: QuickDeps) {
 
   return {
     current: load,
+
+    /** False for a day after the app said it cannot answer quick checks (notReady). */
+    async available(): Promise<boolean> {
+      const since = await deps.store.get(NOT_READY_KEY);
+      return !(typeof since === "number" && deps.now() - since < QUICK_NOT_READY_MS);
+    },
 
     /** The quick check of this profile in this tab, if any. */
     async forTab(tabId: number | null, profileKey: string): Promise<QuickState | null> {
@@ -122,9 +149,11 @@ export function createQuickCheck(deps: QuickDeps) {
             person: { name: profile.name?.trim() || null, headline: profile.headline?.trim() || null },
           });
         }
-      } catch {
+      } catch (error) {
+        const failure = quickFailure(error);
+        if (failure.reason === "notReady") await deps.store.set(NOT_READY_KEY, deps.now());
         const now = await load();
-        if (now?.phase === "checking" && now.tabId === state.tabId) await save({ phase: "failed", tabId: state.tabId, profileKey: state.profileKey });
+        if (now?.phase === "checking" && now.tabId === state.tabId) await save({ phase: "failed", tabId: state.tabId, profileKey: state.profileKey, ...failure });
       }
     },
 

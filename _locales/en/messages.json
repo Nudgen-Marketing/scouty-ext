@@ -640,5 +640,25 @@
   "quickBasis": {
     "message": "A first look from the top of the profile; capture it for the full analysis and a plan.",
     "description": "Quick check answer, under the person: what was read and what a capture adds."
+  },
+  "copyFailed": {
+    "message": "Couldn't copy",
+    "description": "Copy button when the browser refused the clipboard; the words are then selected for the keyboard's copy."
+  },
+  "quickOffline": {
+    "message": "You're offline, so the quick check couldn't run. Try again once you're back online.",
+    "description": "Ready screen footer after a quick check failed for lack of a connection."
+  },
+  "quickTooMany": {
+    "message": "Too many quick checks for now. Try again in a little while, or capture the profile.",
+    "description": "Ready screen footer after the app said too many quick checks (no wait time given)."
+  },
+  "quickTooManyMinute": {
+    "message": "Too many quick checks for now. Try again in 1 minute, or capture the profile.",
+    "description": "Ready screen footer when the wait is one minute."
+  },
+  "quickTooManyMinutes": {
+    "message": "Too many quick checks for now. Try again in $1 minutes, or capture the profile.",
+    "description": "Ready screen footer: $1 is the minutes to wait (2 or more)."
   }
 }

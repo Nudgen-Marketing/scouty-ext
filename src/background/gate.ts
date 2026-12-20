@@ -32,6 +32,8 @@ export type GateDeps = {
   act: (action: UiAction, tabId: number | null) => Promise<void>;
   /** The popup's feedback form (src/background/feedback.ts). */
   sendFeedback?: (input: { kind: "feedback" | "problem"; message: string; screen: string | null; requestId: string }) => Promise<unknown>;
+  /** The feedback form's unsent words: kept when text is given (empty forgets), else read back. */
+  feedbackDraft?: (kind: "feedback" | "problem", text?: string) => Promise<string | null>;
   /** Scouty's own page said a profile's plan changed (src/app-bridge). */
   appPlanChanged?: (profileKey: string) => Promise<void>;
 };
@@ -91,6 +93,10 @@ export function createGate(deps: GateDeps): (message: Message, sender: Sender) =
       case "feedback:send":
         if (!fromPage || !deps.sendFeedback) return null;
         return deps.sendFeedback({ kind: message.kind, message: message.message, screen: message.screen, requestId: message.requestId });
+      case "feedback:draft":
+        if (!fromPage || !deps.feedbackDraft || (message.kind !== "feedback" && message.kind !== "problem")) return null;
+        if (message.text !== undefined && (typeof message.text !== "string" || message.text.length > 8_000)) return null;
+        return deps.feedbackDraft(message.kind, message.text);
       case "app:planChanged":
         // Only Scouty's own page may say so; it carries a profile key and nothing else.
         if (fromPage || !fromScoutyPage(sender) || !deps.appPlanChanged || typeof message.profileKey !== "string" || message.profileKey.length > 200) return null;

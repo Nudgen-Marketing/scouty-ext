@@ -1,7 +1,7 @@
 // Extension coach v1 (docs/FEATURES-v0.2.md) end to end against the stub: a real capture through the
 // controller, then the coach read, the plan started and written, and the quick check.
 import { afterEach, describe, expect, it } from "vitest";
-import { createInsights } from "../../src/background/insights";
+import { createInsights, INSIGHTS_KEY } from "../../src/background/insights";
 import { createQuickCheck, QUICK_PROFILE, topOfProfile } from "../../src/background/quick-check";
 import { validateCoach, validateFit } from "../../src/insights-protocol";
 import { buildProfilePayload } from "../../src/protocol";
@@ -331,5 +331,23 @@ describe("quick check (feature 2)", () => {
     r.clock.now += 61_000;
     expect((await quick.forTab(TAB, KEY))?.phase).toBe("failed");
     expect(await quick.start(TAB, "https://www.linkedin.com/feed/")).toBe(false);
+  });
+});
+
+describe("the kept answers (2026-12-20)", () => {
+  it("two profiles forgotten at once both go: writes wait for each other, so neither undoes the other", async () => {
+    const items: Record<string, unknown> = {};
+    // A store whose reads take a turn, as extension storage does: two writes at once would both read
+    // the map before either wrote it back.
+    const slow = {
+      get: async (key: string) => { const value = structuredClone(items[key]); await new Promise((resolve) => setTimeout(resolve, 0)); return value; },
+      set: async (key: string, value: unknown) => { items[key] = structuredClone(value); },
+      remove: async (key: string) => { delete items[key]; },
+    };
+    const kept = { at: 1, coach: null };
+    items[INSIGHTS_KEY] = { a: kept, b: kept, c: kept };
+    const insights = createInsights({ api: {} as never, store: slow, now: () => 1 });
+    await Promise.all([insights.forget("a"), insights.forget("b")]);
+    expect(Object.keys(items[INSIGHTS_KEY] as object)).toEqual(["c"]);
   });
 });

@@ -13,6 +13,7 @@
 // so the popup never runs past the window.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { UiAction } from "../messages";
+import { selectText } from "../ui/clipboard";
 import { t } from "../ui/i18n";
 import type { IconName } from "../ui/icons";
 import { noteBesideBadge, planCountLabel, type FitTone, type View, type ViewAction, type ViewItem, type ViewSection } from "../ui/view";
@@ -24,7 +25,8 @@ import { Alert, Button, cn, Icon, IconTile, Logo, Progress, Watermark, Working }
  * keepWide: Settings or the form opened over a plan in two columns keep the popup 800 px wide, the
  * column centred, so the popup does not resize back and forth while switching (2026-12-19).
  */
-export type PopupViewProps = { view: View; onAction: (action: UiAction, arg?: string) => void; reducedMotion?: boolean; room?: number | null; feedback?: ReactNode; keepWide?: boolean };
+/** copyText answers whether the words reached the clipboard; every other action answers nothing. */
+export type PopupViewProps = { view: View; onAction: (action: UiAction, arg?: string) => void | Promise<boolean>; reducedMotion?: boolean; room?: number | null; feedback?: ReactNode; keepWide?: boolean };
 
 /** The browser window's width that leaves room for an 800 px popup beside the toolbar's other buttons. */
 export const WIDE_ROOM = 1000;
@@ -45,7 +47,8 @@ const TONES: Record<FitTone, string> = {
 
 /** One line of a coach group: its icon, the words, a quieter note, and Copy for a step with words to send. */
 function SectionItem({ entry, inPlan, onAction }: { entry: ViewItem; inPlan: boolean; onAction: OnAction }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  const quote = useRef<HTMLQuoteElement>(null);
   const done = entry.step?.done ?? false;
   const next = entry.step?.next ?? false;
   const note = noteBesideBadge(entry);
@@ -64,14 +67,17 @@ function SectionItem({ entry, inPlan, onAction }: { entry: ViewItem; inPlan: boo
           {next ? <span data-slot="next" className="ml-2 rounded-full bg-brand-600 px-2 py-px align-middle text-[11px] font-semibold text-white">{t("nextStep")}</span> : null}
         </p>
         {note ? <p className="text-[13px] break-words text-muted-foreground">{note}</p> : null}
-        {entry.copy ? <blockquote data-slot="quote" className="mt-1.5 rounded-md border-l-2 border-brand-300 bg-card px-3 py-2 text-[13px] whitespace-pre-wrap break-words text-foreground">{entry.copy.text}</blockquote> : null}
+        {entry.copy ? <blockquote ref={quote} data-slot="quote" className="mt-1.5 rounded-md border-l-2 border-brand-300 bg-card px-3 py-2 text-[13px] whitespace-pre-wrap break-words text-foreground">{entry.copy.text}</blockquote> : null}
       </div>
       {entry.copy ? (
         <Button variant="outline" size="sm" data-action="copyText" aria-live="polite"
           className={cn("self-start border-brand-300 font-semibold text-primary-strong", BLUE_WASH)}
-          onClick={() => { onAction("copyText", entry.copy!.text); setCopied(true); }}>
-          <Icon name={copied ? "check" : "copy"} />
-          {copied ? entry.copy.done : entry.copy.label}
+          onClick={() => void Promise.resolve(onAction("copyText", entry.copy!.text)).then((ok) => {
+            setCopied(ok === false ? "failed" : "done");
+            if (ok === false) selectText(quote.current);
+          })}>
+          <Icon name={copied === "done" ? "check" : "copy"} />
+          {copied === "done" ? entry.copy.done : copied === "failed" ? entry.copy.failed : entry.copy.label}
         </Button>
       ) : null}
     </li>

@@ -27,7 +27,7 @@ function mount(props: Partial<FeedbackFormProps> = {}): { node: HTMLElement; sen
   root = createRoot(container);
   const send = vi.fn(async (): Promise<FeedbackResult> => ({ ok: true, replyTo: "tester@example.invalid" }));
   const onClose = vi.fn();
-  const copy = vi.fn();
+  const copy = vi.fn(async () => true);
   act(() => root!.render(<FeedbackForm kind="feedback" send={send} onClose={onClose} copy={copy} {...props} />));
   return { node: container, send: (props.send as never) ?? send, onClose, copy };
 }
@@ -170,5 +170,29 @@ describe("a plan Scouty said changed (2026-12-19)", () => {
     expect(renderOverlay(viewFor(updating), () => undefined, { mini: false, toggle: () => undefined }).querySelector(".plan-count")!.textContent).toBe("Updating…");
     const current: UiState = { ...updating, updating: undefined };
     expect(renderOverlay(viewFor(current), () => undefined, { mini: false, toggle: () => undefined }).querySelector(".plan-count")!.textContent).toMatch(/^\d+ of \d+ done$/);
+  });
+});
+
+describe("unsent words wait for the next time (2026-12-20)", () => {
+  it("comes back with the words left last time, saves each change, forgets them once sent", async () => {
+    const save = vi.fn();
+    const clear = vi.fn();
+    const { node } = mount({ draft: { load: async () => "Left from last time.", save, clear } });
+    await settle();
+    expect(node.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("Left from last time.");
+    type(node, "Left from last time. And more.");
+    expect(save).toHaveBeenLastCalledWith("feedback", "Left from last time. And more.");
+    act(() => button(node, "feedbackSend").click());
+    await settle();
+    expect(clear).toHaveBeenCalledWith("feedback");
+  });
+  it("a copy the browser refused says so instead of Copied", async () => {
+    const { node } = mount({ copy: vi.fn(async () => false), send: vi.fn(async (): Promise<FeedbackResult> => ({ ok: false, reason: "failed" })) });
+    type(node, "Words");
+    act(() => button(node, "feedbackSend").click());
+    await settle();
+    act(() => button(node, "copyAddress").click());
+    await settle();
+    expect(button(node, "copyAddress").textContent).toBe("Couldn't copy");
   });
 });

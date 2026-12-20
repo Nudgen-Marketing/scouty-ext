@@ -49,12 +49,19 @@ export function createInsights(deps: InsightsDeps) {
   };
   /** Profiles Scouty said changed (a step ticked there): the ask that must answer before the kept plan is current again. */
   const changedAt = new Map<string, number>();
-  async function put(profileKey: string, entry: InsightsEntry | null): Promise<void> {
-    const map = await all();
-    if (entry) map[profileKey] = entry;
-    else delete map[profileKey];
-    const kept = Object.entries(map).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_ENTRIES);
-    await deps.store.set(INSIGHTS_KEY, Object.fromEntries(kept));
+  // Writes go one after another (2026-12-20): each reads the whole map and writes it back, so two at
+  // once (two profiles answered together) would lose one of them.
+  let writing: Promise<void> = Promise.resolve();
+  function put(profileKey: string, entry: InsightsEntry | null): Promise<void> {
+    const write = writing.then(async () => {
+      const map = await all();
+      if (entry) map[profileKey] = entry;
+      else delete map[profileKey];
+      const kept = Object.entries(map).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_ENTRIES);
+      await deps.store.set(INSIGHTS_KEY, Object.fromEntries(kept));
+    });
+    writing = write.catch(() => undefined);
+    return write;
   }
   /** Asks the app; undefined when it could not be asked or answered something of the wrong shape. */
   async function ask(linkedinUrl: string, start: boolean): Promise<CoachView | null | undefined> {

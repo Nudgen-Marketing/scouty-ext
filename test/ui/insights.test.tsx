@@ -24,6 +24,9 @@ afterEach(() => {
   container?.remove();
   root = null;
 });
+/** Lets the copy answer (a promise) land before the label is read. */
+const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
 function mount(s: UiState, onAction = vi.fn(), room: number | null = null): HTMLElement {
   container = document.createElement("div");
   document.body.append(container);
@@ -146,10 +149,31 @@ describe("the popup", () => {
     expect(copy.closest("li")!.querySelector("[data-slot='quote']")!.textContent).toBe(SAMPLE_COACH.plan!.steps[2]!.text);
     expect(node.querySelectorAll("[data-slot='quote']")).toHaveLength(1);
     act(() => copy.click());
+    await settle();
     expect(onAction.mock.calls).toEqual([["copyText", SAMPLE_COACH.plan!.steps[2]!.text]]);
     expect(copy.textContent).toBe("Copied");
     expect(node.querySelector("[data-next='true']")!.textContent).toContain("React to the post about hiring");
     expect(await audit(node)).toEqual([]);
+  });
+});
+
+describe("a copy the browser refused (2026-12-20)", () => {
+  it("never says Copied: the button says it couldn't, and the words are selected for the keyboard, in the popup and the panel", async () => {
+    const node = mount(state(), vi.fn(async () => false));
+    const copy = node.querySelector<HTMLButtonElement>("[data-action='copyText']")!;
+    act(() => copy.click());
+    await settle();
+    expect(copy.textContent).toBe("Couldn't copy");
+    expect(document.getSelection()!.toString()).toBe(SAMPLE_COACH.plan!.steps[2]!.text);
+    const look = { mini: false, toggle: () => undefined, copied: new Set<string>() };
+    const card = renderOverlay(viewFor(state({}, { panel: true })), async () => false, look);
+    document.body.append(card);
+    const inPanel = card.querySelector<HTMLButtonElement>("[data-action='copyText']")!;
+    inPanel.click();
+    await settle();
+    expect(inPanel.textContent).toBe("Couldn't copy");
+    expect(look.copied.size).toBe(0);
+    card.remove();
   });
 });
 
@@ -191,6 +215,7 @@ describe("the panel on the page", () => {
     expect(copy.closest("li")!.querySelector("[data-slot='quote']")!.textContent).toBe(SAMPLE_COACH.plan!.steps[2]!.text);
     expect(card.querySelectorAll("[data-slot='quote']")).toHaveLength(1);
     copy.click();
+    await settle();
     expect(onAction.mock.calls).toEqual([["copyText", SAMPLE_COACH.plan!.steps[2]!.text]]);
     expect(copy.textContent).toBe("Copied");
     expect([...card.querySelectorAll(".actions button")].map((b) => b.textContent)).toEqual(["Open in Scouty", "Close", "Capture again"]);
@@ -397,13 +422,14 @@ describe("the redesign", () => {
     expect(card.querySelectorAll("[data-section='plan'] [data-action='copyText']").length).toBeGreaterThan(0);
   });
 
-  it("Copied stays when the panel is redrawn (it asks for its plan every few seconds), until the page goes", () => {
+  it("Copied stays when the panel is redrawn (it asks for its plan every few seconds), until the page goes", async () => {
     const look = { mini: false, toggle: () => undefined, copied: new Set<string>() };
     const draw = () => renderOverlay(viewFor(state({}, { panel: true })), () => undefined, look);
     const first = draw();
     const copy = first.querySelector<HTMLButtonElement>("[data-section='plan'] [data-action='copyText']")!;
     expect(copy.textContent).toBe("Copy");
     copy.click();
+    await settle();
     expect(copy.textContent).toBe("Copied");
     expect(copy.querySelector("svg")).not.toBeNull();
     // Redrawn with the same plan: the same button still says Copied; the others still say Copy.
@@ -415,12 +441,13 @@ describe("the redesign", () => {
     expect(renderOverlay(viewFor(state({}, { panel: true })), () => undefined).querySelector("[data-section='plan'] [data-action='copyText']")!.textContent).toBe("Copy");
   });
 
-  it("small, a step with words to send keeps its Copy", () => {
+  it("small, a step with words to send keeps its Copy", async () => {
     const onAction = vi.fn();
     const coach = { ...SAMPLE_COACH, plan: { ...SAMPLE_COACH.plan!, nextStepId: SAMPLE_COACH.plan!.steps[2]!.id } };
     const mini = renderOverlay(viewFor(state(coach, { panel: true })), onAction, { mini: true, toggle: () => undefined });
     const copy = mini.querySelector<HTMLButtonElement>("[data-action='copyText']")!;
     copy.click();
+    await settle();
     expect(onAction.mock.calls).toEqual([["copyText", SAMPLE_COACH.plan!.steps[2]!.text]]);
     expect(copy.textContent).toBe("Copied");
   });

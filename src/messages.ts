@@ -42,7 +42,12 @@ export type UiMessage =
   /** Development builds only: the popup's developer disclosure asks for the click log. */
   | { type: "dev:info" }
   /** The popup's (or the feedback tab's) form: a message to the Scouty team (src/background/feedback.ts). */
-  | { type: "feedback:send"; kind: FeedbackKind; message: string; screen: string | null; requestId: string };
+  | { type: "feedback:send"; kind: FeedbackKind; message: string; screen: string | null; requestId: string }
+  /**
+   * The form's unsent words (2026-12-20), kept by the background in session storage so closing the
+   * popup does not lose them: text to keep (empty forgets), or no text to read them back.
+   */
+  | { type: "feedback:draft"; kind: FeedbackKind; text?: string };
 
 /** From Scouty's own pages (src/app-bridge): the app says a profile's plan changed there. */
 export type AppMessage = { type: "app:planChanged"; profileKey: string };

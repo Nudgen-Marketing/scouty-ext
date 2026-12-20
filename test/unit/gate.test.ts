@@ -175,6 +175,20 @@ describe("feedback form and Scouty's plan-changed notice (2026-12-19)", () => {
     expect(deps.sendFeedback).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps and reads the form's unsent words only for the extension's own pages (2026-12-20)", async () => {
+    deps.feedbackDraft = vi.fn(async (_kind: string, text?: string) => (text === undefined ? "Unsent words" : null));
+    handle = createGate(deps);
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, POPUP)).toBe("Unsent words");
+    expect(await handle({ type: "feedback:draft", kind: "problem", text: "New words" }, POPUP)).toBeNull();
+    expect(deps.feedbackDraft).toHaveBeenLastCalledWith("problem", "New words");
+    // Not from a LinkedIn page or a Scouty page, not for another kind, not an over-long text.
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, tabSender(CAPTURE_TAB))).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, scoutyTab())).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "other" as never }, POPUP)).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "problem", text: "x".repeat(9_000) }, POPUP)).toBeNull();
+    expect(deps.feedbackDraft).toHaveBeenCalledTimes(2);
+  });
+
   it("hears 'plan changed' only from the top frame of a Scouty app tab, with a profile key", async () => {
     const changed = vi.fn(async () => undefined);
     deps.appPlanChanged = changed;

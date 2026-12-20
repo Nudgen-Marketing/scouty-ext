@@ -24,7 +24,8 @@ export type ViewItem = {
   /** A quieter second line: a date and why, a step's rationale. */
   note: string | null;
   step: { done: boolean; next: boolean } | null;
-  copy: { text: string; label: string; done: string } | null;
+  /** failed: what the button says when the browser refused the clipboard (the words are then selected). */
+  copy: { text: string; label: string; done: string; failed: string } | null;
   /** The icon and hue of a plan step or timing line (src/ui/step-style.ts); null for other lines. */
   look: LineLook | null;
   /** A timing line's date, which the popup also shows as a small tag beside the words (the note still starts with it). */
@@ -147,8 +148,9 @@ function recentTitle(finalizedAt: string, now: string): string {
   return t("recentTitleDays", days);
 }
 
+/** A time in the language of the texts (messages.json's dateLocale), as dates are: never the browser's own (2026-12-20). */
 function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(t("dateLocale") || "en", { hour: "numeric", minute: "2-digit" });
 }
 
 const item = (text: string, note: string | null = null, look: LineLook | null = null): ViewItem => ({ text, note, step: null, copy: null, look });
@@ -205,7 +207,7 @@ function coachSections(coach: CoachView, updating = false): ViewSection[] {
         text: step.title,
         note: step.status === "done" ? t("stepDone") : step.status === "skipped" ? t("stepSkipped") : step.rationale || null,
         step: { done: step.status !== "todo", next: plan.nextStepId === step.id },
-        copy: step.text && step.status === "todo" ? { text: step.text, label: t("actionCopy"), done: t("copied") } : null,
+        copy: step.text && step.status === "todo" ? { text: step.text, label: t("actionCopy"), done: t("copied"), failed: t("copyFailed") } : null,
         look: STEP_LOOK[step.kind],
       })),
     });
@@ -250,6 +252,13 @@ function coachDraft(state: Extract<UiState, { kind: "insights" }>): Draft {
 
 type Draft = Partial<View> & { title: string };
 
+/** Why the last quick check could not be made, and what to do (2026-12-20). */
+function quickFailedText(state: Extract<UiState, { kind: "ready" }>): string {
+  if (state.quickFailed === "offline") return t("quickOffline");
+  if (state.quickFailed === "tooMany") return state.quickRetryMinutes ? plural(state.quickRetryMinutes, "quickTooManyMinute", "quickTooManyMinutes") : t("quickTooMany");
+  return t("quickFailed");
+}
+
 function draft(state: UiState): Draft {
   switch (state.kind) {
     case "permission":
@@ -271,8 +280,8 @@ function draft(state: UiState): Draft {
     case "ready":
       return {
         // Feature 2: a quick check of the top of the profile before the whole capture.
-        title: t("readyTitle"), primary: action("capture", "actionCapture"), secondary: action("quickCheck", "actionQuickCheck", "outline"),
-        footer: state.quickFailed ? t("quickFailed") : state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
+        title: t("readyTitle"), primary: action("capture", "actionCapture"), secondary: state.quickUnavailable ? null : action("quickCheck", "actionQuickCheck", "outline"),
+        footer: state.quickFailed ? quickFailedText(state) : state.capturesLeft === null ? null : plural(state.capturesLeft, "capturesLeftOne", "capturesLeft"),
       };
     case "recent":
       return {

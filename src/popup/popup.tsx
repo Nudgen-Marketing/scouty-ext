@@ -6,12 +6,13 @@ import { requestHostPermissions } from "../background/permissions";
 import { ext } from "../ext";
 import { FEEDBACK_KINDS, type FeedbackKind, type FeedbackResult } from "../feedback-protocol";
 import type { Message, UiAction } from "../messages";
+import { copyToClipboard } from "../ui/clipboard";
 import { t } from "../ui/i18n";
 import type { UiState } from "../ui/state";
 import { viewFor } from "../ui/view";
 import { Logo, Skeleton, Watermark } from "./components";
 import { DevPanel } from "./DevPanel";
-import { FeedbackForm } from "./FeedbackForm";
+import { FeedbackForm, messageDraft } from "./FeedbackForm";
 import { COLUMN_ROOM, PopupView } from "./PopupView";
 import { targetTabId } from "./target-tab";
 import { isToolbarPopup, windowRoom } from "./window-room";
@@ -30,7 +31,20 @@ function sendFeedback(kind: FeedbackKind, screen: string | null) {
   };
 }
 
-const copyText = (text: string): void => void navigator.clipboard?.writeText(text).catch(() => undefined);
+const copyText = (text: string): Promise<boolean> => copyToClipboard(text);
+// The background keeps the form's unsent words (the popup never touches extension storage).
+const draft = messageDraft((message) => ext.runtime.sendMessage(message satisfies Message));
+
+/**
+ * Esc closes the popup, but not while a character is being composed (Vietnamese, Japanese and other
+ * input methods use Esc to cancel it) nor inside a field with words in it (2026-12-20).
+ */
+export function escapeCloses(event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "target">): boolean {
+  if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return false;
+  const target = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+  const field = target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT");
+  return !(field && target.value.length > 0);
+}
 
 /** The main screen is a plan (the popup's two-column, 800 px shape). */
 const hasPlan = (state: UiState | null): boolean =>
@@ -46,7 +60,7 @@ function FeedbackPage({ kind, screen }: { kind: FeedbackKind; screen: string | n
       <Watermark />
       <header className="flex min-h-14 items-center border-b border-[var(--surface-header-line)] bg-[var(--surface-header)] px-4"><Logo className="h-7" /></header>
       <main className="mx-auto grid w-full max-w-[560px] gap-3 px-4 py-6">
-        <FeedbackForm kind={kind} send={sendFeedback(kind, screen)} onClose={() => window.close()} copy={copyText} />
+        <FeedbackForm kind={kind} send={sendFeedback(kind, screen)} onClose={() => window.close()} copy={copyText} draft={draft} />
       </main>
     </div>
   );
@@ -109,19 +123,16 @@ function Popup() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") window.close();
+      if (escapeCloses(event)) window.close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const onAction = (action: UiAction, arg?: string): void => {
+  const onAction = (action: UiAction, arg?: string): void | Promise<boolean> => {
     const tab = tabId ?? null;
     // Copying happens here, from the click: the words never go back to the background.
-    if (action === "copyText") {
-      if (arg) void navigator.clipboard?.writeText(arg).catch(() => undefined);
-      return;
-    }
+    if (action === "copyText") return copyText(arg ?? "");
     if (action === "allow") {
       // Called straight from the click, before any await: the browser requires a user action.
       void requestHostPermissions().then(() => refresh(tab, settings));
@@ -155,7 +166,7 @@ function Popup() {
     );
   }
   const form = feedback
-    ? <FeedbackForm key={feedback} kind={feedback} send={sendFeedback(feedback, state.kind)} onClose={() => setFeedback(null)} copy={copyText} />
+    ? <FeedbackForm key={feedback} kind={feedback} send={sendFeedback(feedback, state.kind)} onClose={() => setFeedback(null)} copy={copyText} draft={draft} />
     : null;
   // Settings or the form over a plan in two columns: the popup keeps its width (no resize while
   // switching), with the column centred in it.

@@ -18,10 +18,38 @@ export type FeedbackFormProps = {
   /** Sends the message; the same id while the words are unchanged, so a repeat counts once. */
   send: (message: string, requestId: string) => Promise<FeedbackResult>;
   onClose: () => void;
-  copy: (text: string) => void;
+  /** Resolves whether the words reached the clipboard. */
+  copy: (text: string) => Promise<boolean>;
   /** For the gallery and tests: the words and the phase to start from. */
   initial?: { message?: string; phase?: FeedbackPhase };
+  /**
+   * Where the unsent words wait (2026-12-20): closing the popup (a click outside it, Esc) must not lose
+   * them. The background keeps them in the extension's session storage, so they are gone when the
+   * browser closes, and they are cleared once sent.
+   */
+  draft?: FeedbackDraft;
 };
+
+export type FeedbackDraft = { load: (kind: FeedbackKind) => Promise<string | null>; save: (kind: FeedbackKind, text: string) => void; clear: (kind: FeedbackKind) => void };
+
+/**
+ * The popup's drafts, kept by the background (the popup itself never touches extension storage):
+ * `ask` sends a feedback:draft message and resolves its answer.
+ */
+export function messageDraft(ask: (message: { type: "feedback:draft"; kind: FeedbackKind; text?: string }) => Promise<unknown>): FeedbackDraft {
+  return {
+    load: async (kind) => {
+      try {
+        const value = await ask({ type: "feedback:draft", kind });
+        return typeof value === "string" && value ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    save: (kind, text) => void ask({ type: "feedback:draft", kind, text }).catch(() => undefined),
+    clear: (kind) => void ask({ type: "feedback:draft", kind, text: "" }).catch(() => undefined),
+  };
+}
 
 const characters = (text: string): number => Array.from(text).length;
 
@@ -42,10 +70,23 @@ function failureText(result: Extract<FeedbackResult, { ok: false }>): string {
   }
 }
 
-export function FeedbackForm({ kind, send, onClose, copy, initial }: FeedbackFormProps) {
+export function FeedbackForm({ kind, send, onClose, copy, initial, draft }: FeedbackFormProps) {
   const [message, setMessage] = useState(initial?.message ?? "");
+  const typed = useRef(false);
+  // The words left unsent last time come back, unless the user already started typing.
+  useEffect(() => {
+    if (!draft || initial?.message) return;
+    let live = true;
+    void draft.load(kind).then((text) => { if (live && text && !typed.current) setMessage(text); });
+    return () => { live = false; };
+  }, [draft, kind]);
+  const edit = (text: string): void => {
+    typed.current = true;
+    setMessage(text);
+    draft?.save(kind, text);
+  };
   const [phase, setPhase] = useState<FeedbackPhase>(initial?.phase ?? { name: "editing" });
-  const [copied, setCopied] = useState<"address" | "message" | null>(null);
+  const [copied, setCopied] = useState<"address" | "message" | "addressFailed" | "messageFailed" | null>(null);
   const request = useRef<{ text: string; id: string } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), [phase.name === "sent"]);
@@ -66,6 +107,7 @@ export function FeedbackForm({ kind, send, onClose, copy, initial }: FeedbackFor
     } catch {
       result = { ok: false, reason: "failed" };
     }
+    if (result.ok) draft?.clear(kind);
     setPhase(result.ok ? { name: "sent", replyTo: result.replyTo } : { name: "failed", result });
   };
 
@@ -103,7 +145,7 @@ export function FeedbackForm({ kind, send, onClose, copy, initial }: FeedbackFor
         <label htmlFor="feedback-message" className="text-[13px] font-medium">{t("feedbackLabel")}</label>
         <textarea id="feedback-message" data-slot="feedback-message" rows={6} maxLength={FEEDBACK_MAX_CHARS} value={message} disabled={sending}
           placeholder={kind === "problem" ? t("problemPlaceholder") : t("feedbackPlaceholder")}
-          onChange={(event) => setMessage(event.target.value)} onKeyDown={onKeyDown}
+          onChange={(event) => edit(event.target.value)} onKeyDown={onKeyDown}
           className={cn("min-h-28 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-[14px] leading-relaxed text-foreground",
             "outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/45 disabled:opacity-70")} />
         <p data-slot="feedback-count" className="justify-self-end text-[12px] text-muted-foreground">{t("feedbackCount", count, FEEDBACK_MAX_CHARS)}</p>
@@ -113,11 +155,11 @@ export function FeedbackForm({ kind, send, onClose, copy, initial }: FeedbackFor
         <div data-slot="feedback-error" role="alert" className="grid gap-2 rounded-lg border border-[var(--hue-amber)] wash-amber px-3 py-2.5">
           <p className="text-[13px] break-words">{failureText(phase.result)}</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" data-action="copyAddress" onClick={() => { copy(FEEDBACK_EMAIL); setCopied("address"); }}>
-              <Icon name={copied === "address" ? "check" : "copy"} />{copied === "address" ? t("copied") : t("feedbackCopyAddress")}
+            <Button variant="outline" size="sm" data-action="copyAddress" onClick={() => void copy(FEEDBACK_EMAIL).then((ok) => setCopied(ok ? "address" : "addressFailed"))}>
+              <Icon name={copied === "address" ? "check" : "copy"} />{copied === "address" ? t("copied") : copied === "addressFailed" ? t("copyFailed") : t("feedbackCopyAddress")}
             </Button>
-            <Button variant="outline" size="sm" data-action="copyMessage" disabled={!text} onClick={() => { copy(text); setCopied("message"); }}>
-              <Icon name={copied === "message" ? "check" : "copy"} />{copied === "message" ? t("copied") : t("feedbackCopyMessage")}
+            <Button variant="outline" size="sm" data-action="copyMessage" disabled={!text} onClick={() => void copy(text).then((ok) => setCopied(ok ? "message" : "messageFailed"))}>
+              <Icon name={copied === "message" ? "check" : "copy"} />{copied === "message" ? t("copied") : copied === "messageFailed" ? t("copyFailed") : t("feedbackCopyMessage")}
             </Button>
           </div>
         </div>

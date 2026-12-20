@@ -8,7 +8,7 @@ import { profileFromUrl } from "../profile-key";
 import type { UiState } from "../ui/state";
 import { createApi } from "./api";
 import { appUrl, openAppPage, planAppUrl, recentAppUrl, WEBSITE_SETUP_URL } from "./app-tab";
-import { feedbackPagePath, sendFeedback } from "./feedback";
+import { feedbackDrafts, feedbackPagePath, sendFeedback } from "./feedback";
 import * as auth from "./auth";
 import { captureProfile, captureTab, isCaptureResult, leftCapturedProfile, setCaptureProfile, setCaptureTab } from "./capture-tab";
 import { recordCapture } from "./dev-log";
@@ -432,6 +432,7 @@ const handle = createGate({
   },
   act,
   sendFeedback: (input) => sendFeedback(api, input),
+  feedbackDraft: feedbackDrafts(sessionStore),
   appPlanChanged: planChangedInScouty,
 });
 

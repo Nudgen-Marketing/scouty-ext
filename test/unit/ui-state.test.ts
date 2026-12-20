@@ -87,6 +87,21 @@ describe("popup state", () => {
     expect(await popupUi({ ...ctx(r), insights }, on)).toMatchObject({ kind: "insights", updating: true });
   });
 
+  it("a plan written since a quick check wins over its first look, which goes; without a plan the first look stays (2026-12-20)", async () => {
+    const r = await rig();
+    grant();
+    await giveConsent();
+    const done = { phase: "done", fit: { level: "strong", reason: "Leads sales.", matches: [] }, person: { name: "Synthetic Person", headline: null } };
+    let cleared = 0;
+    const quick = { forTab: async () => (cleared ? null : done), clear: async () => { cleared += 1; } } as unknown as NonNullable<UiContext["quick"]>;
+    const none = { get: async () => null, updating: () => false } as unknown as Insights;
+    expect(await popupUi({ ...ctx(r), insights: none, quick }, on)).toMatchObject({ kind: "quickResult", fit: { level: "strong" } });
+    expect(cleared).toBe(0);
+    const planned = { get: async () => ({ coach: SAMPLE_COACH }), updating: () => false } as unknown as Insights;
+    expect(await popupUi({ ...ctx(r), insights: planned, quick }, on)).toMatchObject({ kind: "insights", coach: SAMPLE_COACH, capturesLeft: 40 });
+    expect(cleared).toBe(1);
+  });
+
   it("settings, a running capture, and a capture running in another tab", async () => {
     const r = await rig();
     grant();

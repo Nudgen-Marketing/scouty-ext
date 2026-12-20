@@ -239,15 +239,31 @@ export async function popupUi(ctx: UiContext, query: PopupQuery): Promise<UiStat
   // Feature 2: a quick check of this profile, under way or answered.
   const quick = ctx.quick ? await ctx.quick.forTab(query.tabId, profile.key) : null;
   if (quick && (quick.phase === "reading" || quick.phase === "checking")) return { kind: "quickChecking", workspace };
+  const consented = await consentGiven();
+  // Features 1, 2, 3: a profile the app already knows shows its plan, fit and timing, next to Capture again.
+  const known = consented ? await insightsUi(ctx, query.tabId, profile.key, profile.url, workspace, undefined, early) : null;
+  // The popup's plan screen also says how many captures are left today (the panel does not).
+  const withCount = (screen: UiState): UiState => (screen.kind === "insights" && capturesLeft !== null ? { ...screen, capturesLeft } : screen);
   if (quick?.phase === "done") {
+    // A plan written since the quick check (captured from another tab, or in Scouty) wins over its first
+    // look, which then goes (2026-12-20: the first look stayed until "Not now").
+    if (known?.kind === "insights" && known.coach.plan) {
+      await ctx.quick?.clear();
+      return withCount(known);
+    }
     return { kind: "quickResult", workspace, fit: quick.fit, capturesLeft, ...(quick.why ? { why: quick.why } : {}), ...(quick.person ? { person: quick.person } : {}) };
   }
-  if (!(await consentGiven())) return { kind: "consent", slug: profile.key, workspace };
-  // Features 1, 2, 3: a profile the app already knows shows its plan, fit and timing, next to Capture again.
-  const known = await insightsUi(ctx, query.tabId, profile.key, profile.url, workspace, undefined, early);
-  // The popup's plan screen also says how many captures are left today (the panel does not).
-  if (known) return known.kind === "insights" && capturesLeft !== null ? { ...known, capturesLeft } : known;
-  return { kind: "ready", slug: profile.key, workspace, capturesLeft, ...(quick?.phase === "failed" ? { quickFailed: true } : {}) };
+  if (!consented) return { kind: "consent", slug: profile.key, workspace };
+  if (known) return withCount(known);
+  const failed = quick?.phase === "failed" ? quick : null;
+  const why = failed?.reason === "tooMany" || failed?.reason === "offline" ? failed.reason : true;
+  const retry = failed?.retryAfterSeconds ? Math.max(1, Math.ceil(failed.retryAfterSeconds / 60)) : null;
+  const unavailable = ctx.quick ? !(await ctx.quick.available()) : false;
+  return {
+    kind: "ready", slug: profile.key, workspace, capturesLeft,
+    ...(failed && failed.reason !== "notReady" ? { quickFailed: why, ...(retry && why === "tooMany" ? { quickRetryMinutes: retry } : {}) } : {}),
+    ...(unavailable ? { quickUnavailable: true } : {}),
+  };
 }
 
 /** The coach screen for a profile, or null when the app does not know it (or cannot be asked and nothing is kept). */

@@ -98,7 +98,7 @@ function Gallery() {
               {THEMES.map((theme) => (
                 <div key={theme} data-theme={theme} data-frame="popup-feedback" data-state={frame.id} className="w-fit overflow-hidden rounded-lg border border-border bg-background text-foreground">
                   <PopupView view={viewFor(SAMPLES.find((state) => state.kind === "insights")!)} onAction={() => undefined}
-                    feedback={<FeedbackForm kind={frame.kind} send={async () => ({ ok: true, replyTo: null })} onClose={() => undefined} copy={() => undefined} initial={{ message: frame.message, phase: frame.phase }} />} />
+                    feedback={<FeedbackForm kind={frame.kind} send={async () => ({ ok: true, replyTo: null })} onClose={() => undefined} copy={async () => true} initial={{ message: frame.message, phase: frame.phase }} />} />
                 </div>
               ))}
             </div>

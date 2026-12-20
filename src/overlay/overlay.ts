@@ -9,10 +9,12 @@
 // grey ground with the Scouty pattern, white cards, one icon per step. The capture card is 380 px wide;
 // the plan panel is as wide as the page allows without covering the profile, and can be made small.
 import { cutOff, ext } from "../ext";
+import { slugFromPath } from "../profile-key";
 import { BRAND_LOGO_WIDTH, BRAND_MARK_PATHS, BRAND_WORD_PATHS } from "../ui/brand";
 import { ICONS, type IconName } from "../ui/icons";
 import type { LineLook } from "../ui/step-style";
 import type { Message, UiAction } from "../messages";
+import { copyToClipboard, selectText } from "../ui/clipboard";
 import { t } from "../ui/i18n";
 import { runInFlight } from "../insights-protocol";
 import type { UiState } from "../ui/state";
@@ -90,7 +92,8 @@ function tile(look: LineLook, done: boolean, next: boolean): HTMLElement {
   return box;
 }
 
-type OnAction = (action: UiAction, arg?: string) => void;
+/** copyText answers whether the words reached the clipboard; every other action answers nothing. */
+type OnAction = (action: UiAction, arg?: string) => void | Promise<boolean>;
 
 /**
  * Extension coach v1 (docs/FEATURES-v0.2.md): one group of lines. Copy is a button; copying writes
@@ -125,13 +128,15 @@ function renderSection(section: ViewSection, onAction: OnAction, fitTagShown = f
       else if (entry.step) row.append(el("span", { class: entry.step.done ? "state state--done" : "state", "aria-hidden": "true" }, entry.step.done ? "✓" : ""));
       else row.append(el("span", { class: "dot", "aria-hidden": "true" }));
       const note = noteBesideBadge(entry);
+      // The words Copy writes, shown in full so they are read before they are sent.
+      const quote = entry.copy ? el("blockquote", { class: "quote", "data-slot": "quote" }, entry.copy.text) : null;
       row.append(el("div", { class: "item-words" },
         el("p", { class: entry.step?.done ? "item-text item-text--done" : "item-text" }, entry.text,
           entry.badge ? el("span", { class: "date-tag" }, entry.badge) : null,
           entry.step?.next ? el("span", { class: "badge" }, t("nextStep")) : null),
         note ? el("p", { class: "text" }, note) : null,
         // The words Copy writes, shown in full so they are read before they are sent.
-        entry.copy ? el("blockquote", { class: "quote", "data-slot": "quote" }, entry.copy.text) : null,
+        quote,
       ));
       if (entry.copy) {
         const copy = entry.copy;
@@ -139,11 +144,17 @@ function renderSection(section: ViewSection, onAction: OnAction, fitTagShown = f
         const shown = copied?.has(copy.text) ?? false;
         const button = el("button", { type: "button", class: "btn btn--outline btn--small btn--copy", "data-action": "copyText", "aria-live": "polite" },
           iconSvg(shown ? "check" : "copy"), shown ? copy.done : copy.label);
-        button.addEventListener("click", () => {
-          onAction("copyText", copy.text);
+        button.addEventListener("click", () => void Promise.resolve(onAction("copyText", copy.text)).then((ok) => {
+          if (ok === false) {
+            // Refused by the browser: say so and select the words, so the keyboard's copy takes them.
+            copied?.delete(copy.text);
+            button.replaceChildren(iconSvg("copy"), copy.failed);
+            selectText(quote);
+            return;
+          }
           copied?.add(copy.text);
           button.replaceChildren(iconSvg("check"), copy.done);
-        });
+        }));
         row.append(button);
       }
       return row;
@@ -289,13 +300,27 @@ export function mountOverlay(doc: Document, onAction: OnAction, theme?: "light" 
   // narrow for the panel beside the profile, it starts small (the whole plan is one click away).
   let last: UiState | null = null;
   let lastJson = "";
+  // Only reader/interactions.ts may focus or scroll (store policy, test/static), so a redraw cannot
+  // put back focus or scroll: it is kept rare instead. The same state is never redrawn (update), the
+  // panel asks again at most once a minute, and a change in Scouty redraws once.
   const draw = (state: UiState): void => {
     slot.replaceChildren(renderOverlay(viewFor(state), onAction, look));
   };
+  // Until the user picks small or whole, the window's width decides, also when it is resized.
+  let chosen = false;
   const look: PanelLook = { mini: startsSmall(doc.defaultView?.innerWidth), copied: new Set(), toggle: () => {
+    chosen = true;
     look.mini = !look.mini;
     if (last) draw(last);
   } };
+  const onResize = (): void => {
+    if (chosen) return;
+    const mini = startsSmall(doc.defaultView?.innerWidth);
+    if (mini === look.mini) return;
+    look.mini = mini;
+    if (last) draw(last);
+  };
+  doc.defaultView?.addEventListener("resize", onResize);
   return {
     host,
     update(state) {
@@ -308,6 +333,7 @@ export function mountOverlay(doc: Document, onAction: OnAction, theme?: "light" 
       draw(state);
     },
     remove() {
+      doc.defaultView?.removeEventListener("resize", onResize);
       host.remove();
     },
   };
@@ -320,11 +346,16 @@ export function mountOverlay(doc: Document, onAction: OnAction, theme?: "light" 
 export const OFFLINE_RECHECK_MS = 15_000;
 
 /**
- * While the plan panel is on screen it asks for its plan again this often, and at once when its tab
- * comes back into view (back from Scouty; the background also asks when the tab or its window comes to
- * the front): a step ticked or a text edited there shows within seconds.
+ * While the plan panel is on screen it asks for its plan again this often, as a backstop, and at once
+ * when its tab comes back into view. A step ticked or a text edited in Scouty reaches it at once
+ * without this: the app tells the extension (app-bridge, "linkedin-plan-changed"), which redraws the
+ * panel. A plan being written is asked for every OFFLINE_RECHECK_MS (offlineRecheck). Before
+ * 2026-12-20 this was 5 s: about 720 requests an hour for a tab left open.
  */
-export const PANEL_REFRESH_MS = 5_000;
+export const PANEL_REFRESH_MS = 60_000;
+
+/** How often the overlay compares the page's profile with the one it shows (no network: the address only). */
+export const PROFILE_WATCH_MS = 1_000;
 
 type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (id: unknown) => void };
 const realTimers: Timers = { set: (fn, ms) => setInterval(fn, ms), clear: (id) => clearInterval(id as ReturnType<typeof setInterval>) };
@@ -375,12 +406,31 @@ export function startOverlay(doc: Document = document, timers: Timers = realTime
     if (orphaned || shownKind !== "insights" || !overlay?.host.isConnected || doc.visibilityState === "hidden") return;
     hello();
   };
+  // The profile the plan panel was drawn for (2026-12-20). LinkedIn changes page without loading one,
+  // and the background is not told when the tab leaves the profile pages: the overlay watches the
+  // address itself and, once it names another profile or none, takes the plan down and asks again.
+  const profileNow = (): string | null => slugFromPath(doc.location?.pathname ?? "");
+  let shownProfile: string | null = null;
+  let watchTimer: unknown = null;
+  const watchProfile = (): void => {
+    if (orphaned || shownKind !== "insights" || profileNow() === shownProfile) return;
+    overlay?.remove();
+    overlay = null;
+    panelLooks(null);
+    hello();
+  };
   const panelLooks = (state: UiState | null): void => {
     shownKind = state?.kind ?? null;
-    if (shownKind === "insights" && panelTimer === null) panelTimer = timers.set(lookAgain, PANEL_REFRESH_MS);
+    if (shownKind === "insights") shownProfile = profileNow();
+    if (shownKind === "insights" && panelTimer === null) {
+      panelTimer = timers.set(lookAgain, PANEL_REFRESH_MS);
+      watchTimer = timers.set(watchProfile, PROFILE_WATCH_MS);
+    }
     if (shownKind !== "insights" && panelTimer !== null) {
       timers.clear(panelTimer);
+      timers.clear(watchTimer);
       panelTimer = null;
+      watchTimer = null;
     }
   };
   doc.addEventListener("visibilitychange", lookAgain);
@@ -406,17 +456,21 @@ export function startOverlay(doc: Document = document, timers: Timers = realTime
       return Promise.resolve(cutOff(error) ? leave() : undefined);
     }
   };
-  const onAction = (action: UiAction, arg?: string): void => {
+  const onAction = (action: UiAction, arg?: string): void | Promise<boolean> => {
     // Copying stays in the page: the words are written to the clipboard from the click and sent nowhere.
-    if (action === "copyText") {
-      if (arg) void globalThis.navigator?.clipboard?.writeText(arg).catch(() => undefined);
-      return;
-    }
+    if (action === "copyText") return copyToClipboard(arg ?? "");
     void send({ type: "ui:action", action, tabId: null });
   };
-  const hello = (): void => void send({ type: "overlay:hello" }).then((answer) => {
-    if (answer !== undefined && !orphaned) show((answer as UiState | null) ?? null);
-  });
+  const hello = (): void => {
+    // An answer to an ask made on another profile's page is dropped: the page has moved on since.
+    const askedOn = profileNow();
+    void send({ type: "overlay:hello" }).then((answer) => {
+      if (answer === undefined || orphaned) return;
+      const state = (answer as UiState | null) ?? null;
+      if (state?.kind === "insights" && profileNow() !== askedOn) return;
+      show(state);
+    });
+  };
   const recheck = offlineRecheck(hello, timers);
   const show = (state: UiState | null): void => {
     recheck(state);

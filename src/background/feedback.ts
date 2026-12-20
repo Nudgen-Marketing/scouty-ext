@@ -50,3 +50,25 @@ export async function sendFeedback(api: Pick<Api, "feedback">, input: FeedbackIn
     return { ok: false, reason: "failed" };
   }
 }
+
+/** Longest draft kept: the form's limit with room for an over-long paste the form then refuses. */
+const DRAFT_MAX_CHARS = FEEDBACK_MAX_CHARS * 2;
+
+/**
+ * The feedback form's unsent words (2026-12-20), one per kind, in session storage: closing the
+ * popup does not lose them, closing the browser does. With text: keep it (empty forgets); without:
+ * read it back.
+ */
+export function feedbackDrafts(store: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; remove(key: string): Promise<void> }) {
+  return async (kind: FeedbackKind, text?: string): Promise<string | null> => {
+    if (!FEEDBACK_KINDS.includes(kind)) return null;
+    const key = `feedbackDraft.${kind}`;
+    if (text === undefined) {
+      const value = await store.get(key);
+      return typeof value === "string" ? value : null;
+    }
+    if (text) await store.set(key, text.slice(0, DRAFT_MAX_CHARS));
+    else await store.remove(key);
+    return null;
+  };
+}

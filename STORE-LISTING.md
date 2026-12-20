@@ -41,7 +41,7 @@ Social networks often don't allow automated tools like this one and may restrict
 
 ## Privacy practices (Chrome "Privacy" tab; Edge "Properties"; AMO data collection)
 
-- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions, which the extension then shows next to that profile. Quick check, on the user's click, sends only the top of that person's profile for a fit check that is not stored.
+- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions, which the extension then shows next to that profile. Quick check, on the user's click, sends only the top of that person's profile for a fit check that is not stored. Opening the extension's window on a profile, after the first-run notice, sends only that profile's address to Scouty to ask for the user's plan for that person (Scouty answers only for people the workspace captured); nothing of the page is read for it.
 - **Permission justifications:**
   - `scripting`: to read the profile pages of the person the user chose to capture, only during that capture.
   - `storage`: to keep the user's Scouty connection, the first-run consent, and a capture in progress (in memory) until Scouty confirms it.

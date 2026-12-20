@@ -18,8 +18,12 @@ type UiScreen =
   | { kind: "connecting" }
   | { kind: "notOnProfile"; workspace: string }
   | { kind: "consent"; slug: string; workspace: string }
-  /** quickFailed: the last quick check of this profile could not be made (the footer says so). */
-  | { kind: "ready"; slug: string; workspace: string; capturesLeft: number | null; quickFailed?: boolean }
+  /**
+   * quickFailed: the last quick check of this profile could not be made (the footer says so, and why:
+   * too many for now, with the minutes to wait when known, or offline). quickUnavailable: the app
+   * cannot answer quick checks (an older app), so the button is not offered (2026-12-20).
+   */
+  | { kind: "ready"; slug: string; workspace: string; capturesLeft: number | null; quickFailed?: boolean | "tooMany" | "offline"; quickRetryMinutes?: number; quickUnavailable?: boolean }
   | { kind: "recent"; finalizedAt: string; now: string; workspace: string }
   | { kind: "capturing"; section: SectionName; count: number; cap: number; loading: boolean; steps: { section: SectionName; status: StepStatus }[]; minutesLeft: number; workspace: string }
   | { kind: "sending"; slow: boolean; workspace: string }
