@@ -165,16 +165,22 @@ export function signalDate(date: string): string {
 
 const FIT_WORDS: Record<Fit["level"], string> = { strong: "fitStrong", some: "fitSome", weak: "fitWeak", unclear: "fitUnclear" };
 const FIT_TITLES: Record<Fit["level"], string> = { strong: "fitStrongTitle", some: "fitSomeTitle", weak: "fitWeakTitle", unclear: "fitUnclearTitle" };
+/**
+ * The quick check's levels (2026-12-20): it read only the top of the profile, so its words say
+ * "likely", never the full analysis's own "Strong fit", which a quick look must not be taken for.
+ */
+const QUICK_FIT_WORDS: Record<Fit["level"], string> = { strong: "quickFitStrong", some: "quickFitSome", weak: "quickFitWeak", unclear: "fitUnclear" };
 
 /** The level and its reason, then the points where the person meets the offer. */
-function fitSection(fit: Fit): ViewSection {
-  return { id: "fit", heading: t("sectionFit"), items: [item(t(FIT_WORDS[fit.level]), fit.reason || null), ...fit.matches.map((match) => item(match))], progress: null };
+function fitSection(fit: Fit, quick = false): ViewSection {
+  const words = quick ? QUICK_FIT_WORDS : FIT_WORDS;
+  return { id: "fit", heading: t(quick ? "quickSectionFit" : "sectionFit"), items: [item(t(words[fit.level]), fit.reason || null), ...fit.matches.map((match) => item(match))], progress: null };
 }
 
 /** The quick check's person: the headline read, and the fit as a tag when the app judged it. */
 function quickPerson(state: Extract<UiState, { kind: "quickResult" }>): View["person"] {
   const judged = !state.why && state.fit.level !== "unclear";
-  return { headline: state.person?.headline ?? null, fit: judged ? { label: t(FIT_WORDS[state.fit.level]), tone: FIT_TONES[state.fit.level as Exclude<Fit["level"], "unclear">] } : null };
+  return { headline: state.person?.headline ?? null, fit: judged ? { label: t(QUICK_FIT_WORDS[state.fit.level]), tone: FIT_TONES[state.fit.level as Exclude<Fit["level"], "unclear">] } : null };
 }
 
 /** The plan's tag: "3 of 7 done", or "Updating…" while Scouty's newer answer is on its way. */
@@ -396,8 +402,9 @@ function draft(state: UiState): Draft {
       if (state.why === "emptyProfile") {
         return { title, body: [t("quickEmptyBody")], primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"), footer };
       }
+      // A first look, said as one: what it read, and that a capture gives the full analysis and the plan.
       return {
-        title, sections: [fitSection(state.fit)],
+        title, body: [t("quickBasis")], sections: [fitSection(state.fit, true)],
         primary: action("capture", "actionCapture"), secondary: action("dismiss", "actionNotNow", "outline"), footer,
       };
     }

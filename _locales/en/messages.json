@@ -620,5 +620,25 @@
   "actionUpdatePlan": {
     "message": "Update the plan",
     "description": "Writes the plan again (one analysis from today's allowance)."
+  },
+  "quickFitStrong": {
+    "message": "Likely strong fit",
+    "description": "Quick check tag: judged from the top of the profile only; never the full analysis's 'Strong fit'."
+  },
+  "quickFitSome": {
+    "message": "Maybe a fit",
+    "description": "Quick check tag: judged from the top of the profile only."
+  },
+  "quickFitWeak": {
+    "message": "Likely not a fit",
+    "description": "Quick check tag: judged from the top of the profile only."
+  },
+  "quickSectionFit": {
+    "message": "First look at the fit",
+    "description": "Quick check: heading of the fit card (the full analysis says 'Fit with your offer')."
+  },
+  "quickBasis": {
+    "message": "A first look from the top of the profile; capture it for the full analysis and a plan.",
+    "description": "Quick check answer, under the person: what was read and what a capture adds."
   }
 }

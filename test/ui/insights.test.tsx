@@ -89,10 +89,12 @@ describe("the coach view model", () => {
     expect(viewFor(state({}, { startFailed: true })).footer).toBe("Couldn't reach Scouty. Try again.");
   });
 
-  it("the quick check: the app's level as the title, its reason and matches; Capture or Not now", () => {
+  it("the quick check: the app's level as the title, its reason and matches, in words of its own (a first look, never the analysis's \"Weak fit\"); Capture or Not now", () => {
     const view = viewFor({ kind: "quickResult", workspace: "W", fit: { level: "weak", reason: "Nothing points to a buying role.", matches: [] }, capturesLeft: 3 });
     expect(view.title).toBe("Probably not a fit");
-    expect(view.sections[0]!.items.map((i) => [i.text, i.note])).toEqual([["Weak fit", "Nothing points to a buying role."]]);
+    expect(view.body).toEqual(["A first look from the top of the profile; capture it for the full analysis and a plan."]);
+    expect(view.sections[0]!.heading).toBe("First look at the fit");
+    expect(view.sections[0]!.items.map((i) => [i.text, i.note])).toEqual([["Likely not a fit", "Nothing points to a buying role."]]);
     expect([view.primary!.id, view.secondary!.id]).toEqual(["capture", "dismiss"]);
   });
 
@@ -100,8 +102,10 @@ describe("the coach view model", () => {
     const view = viewFor({ kind: "quickResult", workspace: "W", capturesLeft: 3, fit: { level: "strong", reason: "Leads sales.", matches: ["Leads a team"] }, person: { name: "Rick Kumar", headline: "Co-Founder, Saola" } });
     expect(view.title).toBe("Rick Kumar");
     expect(view.initials).toBe("RK");
-    expect(view.person).toEqual({ headline: "Co-Founder, Saola", fit: { label: "Strong fit", tone: "good" } });
-    expect(view.sections[0]!.items.map((i) => i.text)).toEqual(["Strong fit", "Leads a team"]);
+    expect(view.person).toEqual({ headline: "Co-Founder, Saola", fit: { label: "Likely strong fit", tone: "good" } });
+    expect(view.sections[0]!.items.map((i) => i.text)).toEqual(["Likely strong fit", "Leads a team"]);
+    // The full analysis keeps its own words (2026-12-20).
+    expect(viewFor(state()).person!.fit!.label).toBe("Strong fit");
   });
 
   it("no offer known: says Scouty read the profile but can't judge without what you sell, and offers to add the website (2026-12-19)", () => {
