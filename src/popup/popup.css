@@ -8,8 +8,18 @@
 @import "../ui/tokens.css";
 @source "./";
 
+/* The app's typeface (Geist, SIL OFL 1.1, fonts/Geist-OFL.txt), shipped with the extension: nothing is
+   loaded from the network. One variable file covers every weight. */
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -72,11 +82,49 @@
     font-size: 14px;
     line-height: 1.45;
   }
-  /* The popup is 360 px wide; its height follows the content up to 560 px, then it scrolls. */
+  /* The popup is as wide as its screen (src/popup/PopupView.tsx): 800 px, the widest a browser shows,
+     for a plan in two columns; 560 px for every other screen, in one column; 400 px in a narrow
+     browser window. Its height follows the content up to 600 px, the tallest, then the part under the
+     header scrolls. */
   body {
-    width: 360px;
+    width: max-content;
+  }
+  /* The feedback form in a tab of its own (opened from the panel): the page is as wide as the tab. */
+  body:has([data-view="feedbackPage"]) {
+    width: auto;
+  }
+  /*
+   * One hue per kind of plan step (src/ui/step-style.ts), mixed from the app's tokens only (no colour
+   * of their own), so both themes follow. The ground, header and cards are the app's own tokens
+   * (2026-12-21). The same block is in overlay.css. Declared again on the popup's root ([data-view])
+   * so a themed wrapper (the gallery, the tests) mixes its own tokens.
+   */
+  :root,
+  [data-view] {
+    --hue-violet: color-mix(in oklab, var(--brand-600) 55%, var(--pill-problem-fg));
+    --hue-green: var(--pill-good-fg);
+    --hue-rose: var(--pill-problem-fg);
+    --hue-amber: var(--pill-waiting-fg);
+    --hue-teal: color-mix(in oklab, var(--brand-600) 45%, var(--pill-good-fg));
+    --hue-blue: var(--brand-600);
+    --hue-orange: color-mix(in oklab, var(--pill-waiting-fg) 55%, var(--pill-problem-fg));
   }
   button:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* A line's icon tile: the hue's icon on a pale wash of the same hue. */
+@layer components {
+  .tile {
+    color: var(--tile-hue);
+    background: color-mix(in oklab, var(--tile-hue) 13%, var(--card));
+  }
+  .tile-violet { --tile-hue: var(--hue-violet); }
+  .tile-green { --tile-hue: var(--hue-green); }
+  .tile-rose { --tile-hue: var(--hue-rose); }
+  .tile-amber { --tile-hue: var(--hue-amber); }
+  .tile-teal { --tile-hue: var(--hue-teal); }
+  .tile-blue { --tile-hue: var(--hue-blue); }
+  .tile-orange { --tile-hue: var(--hue-orange); }
 }

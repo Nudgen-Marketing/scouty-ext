@@ -107,8 +107,11 @@ describe("the extension's builders produce the valid example shapes", () => {
   });
 });
 
-/** The app pages a capture may name: the dashboard, or a campaign in a project. */
-const APP_PATH = /^\/dashboard(\/[^/]+\/campaigns\/[^/]+)?$/;
+/**
+ * The app pages a capture may name: the LinkedIn page (the app's generic link since 2026-12-17), the
+ * dashboard (before, and in the protocol-v1 fixtures), or a campaign in a project.
+ */
+const APP_PATH = /^\/dashboard(\/analytics\/linkedin|\/[^/]+\/campaigns\/[^/]+)?$/;
 
 describe("every example gets its recorded outcome from the stub that implements section 5", () => {
   type Session = { stub: StubApi; headers: Record<string, string>; id: string };
@@ -123,7 +126,7 @@ describe("every example gets its recorded outcome from the stub that implements 
     const w = wire();
     await auth.connect();
     const access = [...w.stub.state.access.keys()].at(-1)!;
-    const headers = { authorization: `Bearer ${access}`, "x-scouty-extension-version": "0.1.0", "x-scouty-protocol": "1" };
+    const headers = { authorization: `Bearer ${access}`, "x-scouty-extension-version": "0.2.0", "x-scouty-protocol": "1" };
     const created = send({ stub: w.stub, headers, id: "" }, "POST", "/api/linkedin/ext/captures", read("valid/create-request.json"), { "idempotency-key": "contract-key-1" });
     expect(created.status).toBe(201);
     const answer = JSON.parse(created.body!) as CreateCreated;
@@ -171,7 +174,7 @@ describe("the API client's requests against the stub", () => {
     ]);
     for (const q of r.stub.state.requests) {
       expect(q.headers["x-scouty-protocol"]).toBe("1");
-      expect(q.headers["x-scouty-extension-version"]).toBe("0.1.0");
+      expect(q.headers["x-scouty-extension-version"]).toBe("0.2.0");
       expect(q.headers["content-type"]).toBe("application/json");
       expect(q.headers.cookie).toBeUndefined();
     }

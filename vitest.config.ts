@@ -7,7 +7,7 @@ export default defineConfig({
       linkedinOrigin: "https://www.linkedin.com",
       clientId: "scouty-ext-chrome",
       browser: "chrome",
-      version: "0.1.0",
+      version: "0.2.0",
       debugClicks: true,
       dev: false,
     }),

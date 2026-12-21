@@ -41,7 +41,7 @@ describe("api client", () => {
     await w.api.status(ref);
     expect(w.stub.state.requests.length).toBe(4);
     for (const request of w.stub.state.requests) {
-      expect(request.headers["x-scouty-extension-version"]).toBe("0.1.0");
+      expect(request.headers["x-scouty-extension-version"]).toBe("0.2.0");
       expect(request.headers["x-scouty-protocol"]).toBe("1");
       expect(request.headers.authorization).toMatch(/^Bearer .{20,}$/);
       expect(request.status).toBeLessThan(300);

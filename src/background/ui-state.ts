@@ -7,6 +7,9 @@ import { ACTIVITY_SECTIONS, type Caps, type SectionName, type SessionResponse } 
 import type { UiState } from "../ui/state";
 import { ApiError, SignedOutError, type Api } from "./api";
 import * as auth from "./auth";
+import { INSIGHTS_KEY, type Insights, type InsightsEntry } from "./insights";
+import type { Panel } from "./panel-tab";
+import type { QuickCheck } from "./quick-check";
 import { hasHostPermissions } from "./permissions";
 import type { CaptureController, CaptureState, Notice } from "./session";
 import { storeUrlFrom } from "./store-url";
@@ -23,10 +26,15 @@ export type UiContext = {
   controller: CaptureController;
   connecting: () => boolean;
   now: () => number;
+  /** Insights v1 (docs/FEATURES-v0.2.md). Without them the popup is as in 0.1. */
+  insights?: Insights;
+  quick?: QuickCheck;
+  panel?: () => Promise<Panel | null>;
 };
 
 export async function forgetSessionInfo(): Promise<void> {
-  await ext.storage.session.remove(INFO_KEY);
+  // The plans kept for the popup belong to the workspace too (a plan is shown before it is asked for again).
+  await ext.storage.session.remove([INFO_KEY, INSIGHTS_KEY]);
 }
 
 export async function consentGiven(): Promise<boolean> {
@@ -39,12 +47,37 @@ export async function giveConsent(): Promise<void> {
 /** Who is connected and to which workspace. Cached for a minute in memory-only storage. */
 export async function sessionInfo(ctx: UiContext, fresh = false): Promise<SessionResponse | Blocker | null> {
   const cached = (await ext.storage.session.get(INFO_KEY))[INFO_KEY] as Info | undefined;
-  if (!fresh && cached && ctx.now() - cached.at < INFO_TTL_MS) return cached.data;
+  if (!fresh && cached) {
+    const age = ctx.now() - cached.at;
+    if (age < INFO_TTL_MS) return cached.data;
+    // Older, but not by much: shown at once (the popup opens without waiting) and asked for again;
+    // the popup's next look (every 1.5 s) gets the new answer.
+    if (age < INFO_STALE_MS) {
+      infoRefresh ??= askSession(ctx, cached).catch(() => undefined).finally(() => { infoRefresh = null; });
+      return cached.data;
+    }
+  }
+  return askSession(ctx, cached);
+}
+
+/**
+ * The session info kept older than INFO_TTL_MS but younger than this is shown while it is asked for
+ * again (2026-12-19: 12 hours, from 10 minutes, so a popup opened after a pause never waits for the
+ * app; storage.session is emptied when the browser closes). Signed out, outdated or not available
+ * replace it as soon as the app says so (askSession).
+ */
+const INFO_STALE_MS = 12 * 60 * 60_000;
+let infoRefresh: Promise<unknown> | null = null;
+
+async function askSession(ctx: UiContext, cached: Info | undefined): Promise<SessionResponse | Blocker | null> {
   try {
     const data = await ctx.api.session();
     await ext.storage.session.set({ [INFO_KEY]: { at: ctx.now(), data } satisfies Info });
     return data;
   } catch (error) {
+    // Signed out, too old or not available: nothing kept may be shown in its place any more.
+    const blocked = error instanceof SignedOutError || (error instanceof ApiError && (error.status === 426 || error.code === "LINKEDIN_NOT_AVAILABLE" || error.code === "LINKEDIN_DISABLED"));
+    if (blocked) await ext.storage.session.remove(INFO_KEY);
     if (error instanceof SignedOutError) return null;
     if (error instanceof ApiError && error.status === 426) {
       return { kind: "outdated", storeUrl: storeUrlFrom(error.body?.storeUrl) };
@@ -158,7 +191,8 @@ export async function targetIsProfile(state: CaptureState, tabId: number | null,
   return profileFromUrl(url, LINKEDIN_ORIGIN) !== null;
 }
 
-export type PopupQuery = { tabId: number | null; tabUrl: string | null; settings: boolean };
+/** opening: the popup's first look since it opened (its plan is asked for again at once). */
+export type PopupQuery = { tabId: number | null; tabUrl: string | null; settings: boolean; opening?: boolean };
 
 export async function popupUi(ctx: UiContext, query: PopupQuery): Promise<UiState> {
   if (!(await hasHostPermissions())) return { kind: "permission" };
@@ -173,6 +207,17 @@ export async function popupUi(ctx: UiContext, query: PopupQuery): Promise<UiStat
     return { kind: "signedOut" };
   }
 
+  // The plan of the profile on screen is asked for beside the session info: the popup waits for one
+  // round trip, not two (only once the one-time notice was accepted, as before).
+  // Not while a capture (or its notice) has the screen: then no plan is shown, so none is asked for.
+  const onScreen = query.settings ? null : profileFromUrl(query.tabUrl, LINKEDIN_ORIGIN);
+  const free = state.phase === "idle" && !state.notice;
+  // On opening, a kept plan is shown at once and asked for again (a step may have been ticked in Scouty a
+  // moment ago); the popup is redrawn when the answer differs. It never waits for the app (2026-12-19:
+  // it waited up to 1.5 s, which the owner saw as a slow popup). A step ticked in Scouty is usually
+  // known before the popup opens: the app says so (src/app-bridge) and the tab's return asks again.
+  const ask = query.opening ? { recheck: true } : {};
+  const early = onScreen && free && ctx.insights && (await consentGiven()) ? ctx.insights.get(onScreen.key, onScreen.url, ask).catch(() => null) : undefined;
   const info = await sessionInfo(ctx);
   if (info === null) return ctx.connecting() ? { kind: "connecting" } : { kind: "signedOut" };
   if ("kind" in info) return info.kind === "outdated" ? { kind: "outdated" } : { kind: "notAvailable" };
@@ -189,7 +234,48 @@ export async function popupUi(ctx: UiContext, query: PopupQuery): Promise<UiStat
 
   const profile = profileFromUrl(query.tabUrl, LINKEDIN_ORIGIN);
   if (!profile) return { kind: "notOnProfile", workspace };
-  if (!(await consentGiven())) return { kind: "consent", slug: profile.key, workspace };
   const left = info.limits.capturesLeftToday;
-  return { kind: "ready", slug: profile.key, workspace, capturesLeft: left >= 0 ? left : null };
+  const capturesLeft = left >= 0 ? left : null;
+  // Feature 2: a quick check of this profile, under way or answered.
+  const quick = ctx.quick ? await ctx.quick.forTab(query.tabId, profile.key) : null;
+  if (quick && (quick.phase === "reading" || quick.phase === "checking")) return { kind: "quickChecking", workspace };
+  const consented = await consentGiven();
+  // Features 1, 2, 3: a profile the app already knows shows its plan, fit and timing, next to Capture again.
+  const known = consented ? await insightsUi(ctx, query.tabId, profile.key, profile.url, workspace, undefined, early) : null;
+  // The popup's plan screen also says how many captures are left today (the panel does not).
+  const withCount = (screen: UiState): UiState => (screen.kind === "insights" && capturesLeft !== null ? { ...screen, capturesLeft } : screen);
+  if (quick?.phase === "done") {
+    // A plan written since the quick check (captured from another tab, or in Scouty) wins over its first
+    // look, which then goes (2026-12-20: the first look stayed until "Not now").
+    if (known?.kind === "insights" && known.coach.plan) {
+      await ctx.quick?.clear();
+      return withCount(known);
+    }
+    return { kind: "quickResult", workspace, fit: quick.fit, capturesLeft, ...(quick.why ? { why: quick.why } : {}), ...(quick.person ? { person: quick.person } : {}) };
+  }
+  if (!consented) return { kind: "consent", slug: profile.key, workspace };
+  if (known) return withCount(known);
+  const failed = quick?.phase === "failed" ? quick : null;
+  const why = failed?.reason === "tooMany" || failed?.reason === "offline" ? failed.reason : true;
+  const retry = failed?.retryAfterSeconds ? Math.max(1, Math.ceil(failed.retryAfterSeconds / 60)) : null;
+  const unavailable = ctx.quick ? !(await ctx.quick.available()) : false;
+  return {
+    kind: "ready", slug: profile.key, workspace, capturesLeft,
+    ...(failed && failed.reason !== "notReady" ? { quickFailed: why, ...(retry && why === "tooMany" ? { quickRetryMinutes: retry } : {}) } : {}),
+    ...(unavailable ? { quickUnavailable: true } : {}),
+  };
+}
+
+/** The coach screen for a profile, or null when the app does not know it (or cannot be asked and nothing is kept). */
+export async function insightsUi(ctx: UiContext, tabId: number | null, profileKey: string, linkedinUrl: string, workspace: string, panel?: boolean, asked?: Promise<InsightsEntry | null>): Promise<UiState | null> {
+  if (!ctx.insights) return null;
+  const entry = await (asked ?? ctx.insights.get(profileKey, linkedinUrl));
+  if (!entry?.coach) return null;
+  const shown = panel ?? (await (async () => {
+    const p = ctx.panel ? await ctx.panel() : null;
+    return p !== null && p.tabId === tabId && p.profileKey === profileKey;
+  })());
+  // Scouty said this plan changed and its new answer is not in yet: the plan says it is being updated.
+  const updating = ctx.insights.updating(profileKey);
+  return { kind: "insights", workspace, coach: entry.coach, panel: shown, ...(entry.startFailed ? { startFailed: true } : {}), ...(updating ? { updating: true } : {}) };
 }

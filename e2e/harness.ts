@@ -88,10 +88,12 @@ async function launch(extensionId: string, linkedinPort: number, stubPort: numbe
         await page.goto(url);
       }
       const sw = await worker();
-      const tabId = await sw.evaluate(async (needle) => {
+      // This profile's own tab when it can be told apart (several LinkedIn tabs open), else the first
+      // LinkedIn tab (a profile that redirected to another address).
+      const tabId = await sw.evaluate(async ([own, any]) => {
         const tabs = await chrome.tabs.query({});
-        return tabs.find((tab) => (tab.url ?? "").includes(needle))?.id ?? null;
-      }, `/in/`);
+        return (tabs.find((tab) => (tab.url ?? "").includes(own)) ?? tabs.find((tab) => (tab.url ?? "").includes(any)))?.id ?? null;
+      }, [`/in/${slug}/`, `/in/`] as const);
       if (tabId === null) throw new Error("the extension cannot see the LinkedIn tab");
       return { page, tabId };
     },

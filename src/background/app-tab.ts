@@ -13,13 +13,42 @@ export function appUrl(candidate: string | null | undefined): string {
 }
 
 /**
+ * Where the user tells Scouty what they sell: the app's home, which asks for the website (and its
+ * confirmation) while none is set (scouty src/app/dashboard/page.tsx, WebsiteSetupEmptyState).
+ */
+export const WEBSITE_SETUP_URL = (): string => `${API_ORIGIN}/dashboard`;
+
+/**
+ * The profile's coach sheet over the app's LinkedIn page (its list of LinkedIn leads): where "Open in
+ * Scouty" goes when the server named no page for the profile. The app names the same page (its
+ * `genericAppUrl`) unless the user came from a campaign.
+ */
+export function profileAppUrl(profileKey: string): string {
+  return `${API_ORIGIN}/dashboard/analytics/linkedin?linkedin=${encodeURIComponent(profileKey)}`;
+}
+
+/** A page the server named for the profile, if it is on the Scouty origin; else that profile's sheet (profileAppUrl). */
+function namedOrProfile(named: string | null | undefined, linkedinUrl: string | null): string {
+  if (typeof named === "string" && named.startsWith(`${API_ORIGIN}/`)) return named;
+  const profile = profileFromUrl(linkedinUrl, LINKEDIN_ORIGIN);
+  return profile ? profileAppUrl(profile.key) : appUrl(null);
+}
+
+/**
  * "Open in Scouty" after a recent capture: the server's `recent.appUrl` when it is on the Scouty
- * origin, else that profile on the dashboard (servers before `appUrl` was added).
+ * origin, else that profile's sheet on the LinkedIn page (servers before `appUrl` was added).
  */
 export function recentAppUrl(notice: { url: string; appUrl?: string }): string {
-  if (typeof notice.appUrl === "string" && notice.appUrl.startsWith(`${API_ORIGIN}/`)) return notice.appUrl;
-  const profile = profileFromUrl(notice.url, LINKEDIN_ORIGIN);
-  return profile ? `${API_ORIGIN}/dashboard?linkedin=${encodeURIComponent(profile.key)}` : appUrl(null);
+  return namedOrProfile(notice.appUrl, notice.url);
+}
+
+/**
+ * "Open in Scouty" from the plan of a profile (the popup or the panel): the page the app named for it
+ * (the coach's `appUrl`: the campaign the user came from, else the LinkedIn page), else that profile's
+ * sheet on the LinkedIn page; off a profile, the app's home.
+ */
+export function planAppUrl(named: string | null | undefined, linkedinUrl: string | null): string {
+  return namedOrProfile(named, linkedinUrl);
 }
 
 type TabLike = { id?: number; url?: string; windowId?: number; openerTabId?: number; lastAccessed?: number };

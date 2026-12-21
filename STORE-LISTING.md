@@ -28,7 +28,9 @@ other browser.
 ```
 Scouty B2B Prospector helps you research a B2B lead and prepare your first message to them.
 
-Open the lead's profile on a supported social network in your browser and press Capture. The extension reads that one person's profile, experience and skills, and their recent posts, comments and reactions, as the network shows them to you. It sends what it read to your Scouty workspace, where Scouty writes a step-by-step plan: what to look at, when to connect, and a note and first message in their language, ready to copy.
+Open the lead's profile on a supported social network in your browser and press Capture. The extension reads that one person's profile, experience and skills, and their recent posts, comments and reactions, as the network shows them to you. It sends what it read to your Scouty workspace, where Scouty writes a step-by-step plan: what to look at, when to connect, and a note and first message in their language, ready to copy. The plan then shows next to the profile, with why now is a good moment to reach out and a Copy button on every message.
+
+Not sure the lead is worth it? Quick check reads only the top of their profile and tells you how well they fit your offer, without a full capture.
 
 It reads only the pages of the person you capture, and presses only "see more" and "show more results" to read them in full. It never posts, likes, comments, connects or messages for you, and it does not read your password, cookies, messages, contacts or feed. Nothing runs until you press Capture; the only background work is finishing sending a capture you started. You can stop a capture at any time.
 
@@ -39,14 +41,14 @@ Social networks often don't allow automated tools like this one and may restrict
 
 ## Privacy practices (Chrome "Privacy" tab; Edge "Properties"; AMO data collection)
 
-- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions.
+- **Single purpose:** Capture the social-network profile and recent activity of one person, when the user presses Capture, and send it to the user's Scouty workspace for outreach suggestions, which the extension then shows next to that profile. Quick check, on the user's click, sends only the top of that person's profile for a fit check that is not stored. Opening the extension's window on a profile, after the first-run notice, sends only that profile's address to Scouty to ask for the user's plan for that person (Scouty answers only for people the workspace captured); nothing of the page is read for it.
 - **Permission justifications:**
   - `scripting`: to read the profile pages of the person the user chose to capture, only during that capture.
   - `storage`: to keep the user's Scouty connection, the first-run consent, and a capture in progress (in memory) until Scouty confirms it.
   - `identity`: to sign the user in to Scouty through the browser's sign-in window.
   - `alarms`: to wake the extension's background and try sending a capture the user started again after Scouty or the network did not take it (the browser stops an idle background, which loses a timer). Nothing is read on an alarm, and it is cleared once the capture is sent or ends.
   - The social network host permission declared in the manifest: the browser shows it as access to that site; the extension reads only the profile pages (`/in/…`) of the person being captured, checked in code before every read, and only after the user presses Capture.
-  - Host `https://scouty.to/*`: the only place data is sent.
+  - Host `https://scouty.to/*`: the only place data is sent. On Scouty's own pages the extension also puts a small listener for the Scouty app's "plan changed" notice (a profile's address, nothing else), so the plan shown next to the profile updates as soon as a step is ticked in Scouty; it reads nothing else of those pages.
 - **Remote code:** No. Everything the extension runs is in the package.
 - **Data collected:** Personally identifiable information and Website content (the captured person's profile and activity); Authentication information (the user's Scouty access and refresh tokens, stored in the browser and sent only to Scouty). Firefox reads the same three from the manifest's `data_collection_permissions`.
 - **Certifications:** not sold to third parties; not used or transferred for purposes unrelated to the single purpose; not used or transferred to determine creditworthiness or for lending.

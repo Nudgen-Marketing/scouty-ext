@@ -163,7 +163,7 @@ one API client, least-privilege manifests, nothing reduced submitted as complete
     (mark and outlined wordmark, `currentColor`, `role="img"`, named "Scouty") in place of the tile
     and the separate "Scouty" text; the overlay shows the mark (decorative) beside "Scouty"; the
     toolbar icons are the app's `src/app/icon.svg` rendered at 16, 32, 48 and 128 px by
-    `npm run icons`. The static test still forbids font files and any other brand or image file.
+    `npm run icons`. The static test still forbids font files (except Geist since §35) and any other brand or image file.
 19. **Minimal, plain UI; the development click log leaves the UI (owner feedback 2026-11-24).**
     After the first real run the owner found the overlay and popup too wordy and too technical
     (the finished overlay listed 54 "… more (expandText: …)" lines under "Development build:
@@ -558,7 +558,10 @@ extension follows the app's `src/lib/linkedin/protocol.ts`:
   2026-11-24, for the campaign round trip; the protocol-v1 fixtures predate it and are unchanged).
   Either is used only if it is on the Scouty origin (`appUrl` and `recentAppUrl` in
   `src/background/app-tab.ts`). Without `recent.appUrl` (an older server) the extension falls back
-  to `<origin>/dashboard?linkedin=<profileKey>`. The page may be the dashboard or a campaign,
+  to `<origin>/dashboard/analytics/linkedin?linkedin=<profileKey>` (since 2026-12-17; before, the
+  dashboard), the profile's sheet over the app's LinkedIn page, which is also the app's own generic
+  link now. From the plan (popup or panel) it opens the coach's `appUrl`, with the same fallback
+  (`planAppUrl`); it opened the app's home before. The page may be the LinkedIn page, the dashboard or a campaign,
   `<origin>/dashboard/<projectId>/campaigns/<campaignId>?linkedin=<key>&person=<personId>`; the
   extension opens it as named, query included (`test/contract/contract.test.ts`,
   `test/unit/app-tab.test.ts`, `test/unit/session.test.ts`, the e2e happy path and "recently
@@ -678,3 +681,116 @@ extension follows the app's `src/lib/linkedin/protocol.ts`:
   "keep nothing" to the payload; an activity page reads at least 1); `recover` goes straight back to
   sending instead of showing "You're offline" first; the shown "about N minutes left" is kept while
   running (`noteMinutesLeft`), so the never-counts-up rule is live; notices use the controller's clock.
+
+### 31. Extension coach v1, the 0.2 features (2026-12-14)
+
+The three features the owner chose from the Apollo study: the plan next to the profile with Copy,
+why reach out now (dated signals), and the quick check before the full capture. The extension reads
+the app's own coach (its `PlanView` and `campaignFit`); no new permission, and the read-only and
+network rules are unchanged (`test/static`). Specification, the two app routes and how to try it:
+`docs/FEATURES-v0.2.md`. The app routes do not exist yet: the extension falls back to 0.1 when the
+coach route fails, and `npm run mock-api` stands in for the app locally.
+
+### 32. Redesign follow-ups (2026-12-18, owner feedback)
+
+- **A capture's result goes when its tab moves to another profile.** "Done", "Partly done", "Couldn't
+  capture" and "Captured today" stayed in the popup and in the card at the bottom left after the tab
+  moved on to another profile. Now, when the capture's tab shows another profile or none (a page load
+  or LinkedIn's in-place move), the result is closed as if Close had been pressed: the popup shows the
+  new profile's own state and the card goes (`dropFinishedCapture` in `src/background/index.ts`, on
+  each address change and when the popup opens; the captured profile is kept with the capture's tab,
+  `src/background/capture-tab.ts`). Another page of the same profile keeps it. A screen that tells why
+  the tab is elsewhere (moved, sign in, check it's you, can't read) stays until answered
+  (`STOPS_ABOUT_THE_PAGE`). Tests: `test/unit/left-captured-profile.test.ts`, e2e "a finished
+  capture's screen goes …" and "… without a page load".
+- **Copied stays in the panel.** The panel asks for its plan every 5 s and redrew itself each time, so
+  a Copy button went back from "Copied" to "Copy" and the panel jumped back to its top. The same state
+  is no longer drawn again, and the words copied on this page keep their "Copied" when a changed plan
+  is drawn (`PanelLook.copied`, `src/overlay/overlay.ts`; tests in `test/ui/insights.test.tsx` and
+  `test/ui/states.test.tsx`). A changed plan (a step ticked in Scouty) still redraws from the top: the
+  panel does not set its own scroll position, as only the reader may scroll (`test/static`).
+- **Popup plan screen columns.** The left column (person, why now, fit) is 360 px instead of 300 px;
+  the plan column is narrower (400 px in the 800 px popup).
+
+### 33. Speed and feedback (2026-12-19, owner feedback)
+
+- **Plan sync from Scouty in about the time of one answer.** Three changes. (1) The Scouty app tells
+  the extension when a plan changes there: after it saves a tick, a skip, an edited text, a started
+  plan or a removed capture, its page posts `{ source: "scouty-app", type: "linkedin-plan-changed",
+  profileKey }` to itself (scouty `src/lib/linkedin/ext-bridge.ts`). `app-bridge.js`
+  (`src/app-bridge/index.ts`), injected only into tabs on the Scouty app's origin (when they load, when
+  they come to the front, and for open tabs after an install or update), passes the key on; the gate
+  hears it only from the top frame of a Scouty tab (`fromScoutyPage`). The background asks for that
+  plan at once (`changedInScouty` in `src/background/insights.ts`), so it is current before the user is
+  back on LinkedIn; until the answer is in, the plan's tag says "Updating…". (2) Any LinkedIn profile
+  tab whose plan is kept is asked again when it comes to the front, panel or not (`lookAgain`). (3) A
+  re-check no longer waits behind an ask already under way (which may have been answered before the
+  tick): it starts its own, and the newest answer wins (`order` in insights.ts). The privacy text and
+  the store listing name the listener. Tests: `test/contract/insights.test.ts`, `test/unit/gate.test.ts`,
+  `test/static` (the listener reads nothing of the page, is injected in one place, Scouty's origin
+  only), e2e "Scouty says a step was ticked …".
+- **The popup never waits for the app.** It waited up to 1.5 s for the plan's newer answer
+  (`OPENING_WAIT_MS`, removed); it now shows the kept plan at once and is redrawn when the answer
+  differs. Session info kept up to 12 hours (from 10 minutes) is shown while it is asked for again.
+  Measured with a test server answering in 1.2 s (plan) and 0.8 s (session): the popup's first screen
+  1.48 s → 0.17 s; the panel after coming back from Scouty without the notice 5.3 s → 1.26 s.
+- **Send feedback and Report a problem send for real.** They opened a mailto: link, which does nothing
+  on a computer without a mail app (the owner's own case). The popup now shows a form
+  (`src/popup/FeedbackForm.tsx`) under its header; the panel's Feedback opens the same form in a tab
+  (`popup.html#feedback`; store builds still read no query string). The message (1 to 2,000
+  characters) goes to the app, `POST /api/linkedin/ext/feedback` with an Idempotency-Key that stays
+  the same while the words do (`src/feedback-protocol.ts`, `src/background/feedback.ts`). The app
+  emails it to the Scouty team's inbox (`EXTENSION_FEEDBACK_EMAIL`, else `contact@scouty.to`) through
+  its outbox, with the sender's account address as Reply-To. Not sent (signed out, offline, too many,
+  an older app): the words stay, and the reason and the team's address are shown with Copy buttons.
+  Gallery: five new frames in both themes. Tests: `test/unit/feedback.test.ts`,
+  `test/ui/feedback.test.tsx`, e2e "Send feedback and Report a problem …".
+- **Smaller.** The static rule on `.focus(` also allows the form (the extension's own page). The e2e
+  stub can answer slowly (`slow(match, ms)`) and takes feedback.
+
+### 34. Quick check without an offer, and a result over another tab (2026-12-19, owner feedback)
+
+- **"Not enough to tell" on every profile.** The owner's workspace has no website and no campaign
+  (checked read-only on staging): the app then answers every quick check without an AI call, "unclear",
+  with "Scouty doesn't know your offer yet". The answer looked like a failed read. Now the app says
+  why (`why: "noOffer" | "emptyProfile"`, `QuickWhy` in `src/insights-protocol.ts`) and the extension
+  keeps the name and headline it read (`person` in the quick check's state). The answer is headed by
+  that person, as the plan screen is (the fit as a tag beside the name when judged); without an offer
+  it says Scouty read the profile but doesn't know what you sell, with **Add your website in Scouty**
+  (the app's home, `WEBSITE_SETUP_URL` in `src/background/app-tab.ts`, which asks for the website while
+  none is set), Capture, **Check again** and Not now. Tests: `test/ui/insights.test.tsx`,
+  `test/contract/insights.test.ts`, gallery "Quick check answers", e2e "quick check without an offer …".
+- **A result over another tab.** A capture finished in a tab later closed showed "Done" in the popup
+  over every other profile, so Capture and Quick check could not be reached. The result now goes when
+  the popup opens on another profile (in any tab) or when its own tab is closed (`dropFinishedCapture`).
+  E2E "a capture's result stays in its tab …". The e2e harness finds each profile's own tab when
+  several LinkedIn tabs are open.
+
+### 35. The app's look (2026-12-21, owner feedback)
+
+The owner found the popup and panel unlike the app: a soft blue header, a grey ground with a pattern
+of Scouty logos, titles inside cards, the main button in Scouty blue, and a black block for "Quick
+check first" in the dark theme. Both now look as the app does. The light and dark themes still follow
+the system (the owner kept that). This replaces the look of the 2026-12-17 redesign; its layout (two
+columns for a plan, one icon and hue per kind of step, the bar at the bottom) stays.
+
+- **Ground and header.** The app's `--background`, with a header on the same ground and a line under
+  it. The pattern of logos is gone (`Watermark`, `watermarkSvg`), and so are `--surface-*` and the
+  blue wash.
+- **Buttons** are the app's (`src/components/ui/button.tsx`). The main one is `--primary`, dark in
+  the light theme and light in the dark theme. Others are the app's outline, ghost and link. They use
+  the app's heights: 44 px (`lg`) under a one-column screen, 36 px otherwise, 32 px small.
+- **Cards** have the app's thin ring and no shadow. A screen's title and its lines sit straight on the
+  ground, as an app page's heading. An error keeps a card with a red ring. "Captures left today"
+  and the footer are quiet lines under the actions.
+- **Pills** are the app's status pills: the fit, the steps done, a date, and "Next" (the app's
+  "active" tone). The avatar is the app's muted circle.
+- **Font.** The popup and the feedback page use Geist, the app's typeface. It is shipped in
+  `fonts/` (SIL OFL 1.1, `THIRD_PARTY.md`), allowed by `font-src 'self'`, and nothing is loaded from
+  the network. The in-page panel keeps the system font: a shadow root ignores `@font-face`, the
+  manifest exposes no file to pages, and the injected bundles carry no third-party content
+  (`test/static`). The repository had no font file until then (a static rule since 2026-11-23); the
+  owner chose to keep Geist (2026-12-21), so the rule now allows that one file and requires its licence.
+
+Tests: `test/ui/insights.test.tsx`, `test/ui/states.test.tsx`, `test/static`. Gallery: every frame
+in both themes.

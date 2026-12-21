@@ -106,6 +106,8 @@ async function buildTarget(name, { target, apiOrigin, linkedinOrigin, key, swaps
     ["src/background/index.ts", "background.js", "esm"],
     ["src/reader/index.ts", "reader.js", "iife"],
     ["src/overlay/overlay.ts", "overlay.js", "iife"],
+    // Injected into the Scouty app's own pages only: passes on the app's "plan changed" notice.
+    ["src/app-bridge/index.ts", "app-bridge.js", "iife"],
   ];
   for (const [entry, file, format] of entries) {
     await build({ ...common, entryPoints: [entry], outfile: path.join(out, file), format, define: define(true) });
@@ -121,6 +123,8 @@ async function buildTarget(name, { target, apiOrigin, linkedinOrigin, key, swaps
   await cp(path.join(root, "src/popup/popup.html"), path.join(out, "popup.html"));
   await cp(path.join(root, "_locales"), path.join(out, "_locales"), { recursive: true });
   await cp(path.join(root, "icons"), path.join(out, "icons"), { recursive: true });
+  // The app's typeface for the popup's pages (font-src 'self'); the in-page overlay keeps the system font.
+  await cp(path.join(root, "fonts"), path.join(out, "fonts"), { recursive: true });
   // The licence notices of the bundled third-party code travel with every copy.
   await cp(path.join(root, "THIRD_PARTY.md"), path.join(out, "THIRD_PARTY.md"));
   const manifest = await manifestFor(target, { apiOrigin, linkedinOrigin, version: pkg.version, key });

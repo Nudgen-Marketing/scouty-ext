@@ -21,12 +21,12 @@ const EXPECTED: [string, string | null, string | null][] = [
   ["Connecting…", null, "Cancel"],
   ["Open a lead's profile", "Open Scouty", null],
   ["Before you start", "Got it, capture", "Cancel"],
-  ["Capture this profile", "Capture", null],
-  ["Captured 3 days ago", "Open in Scouty", "Capture again"],
+  ["Capture this profile", "Capture", "Quick check first"],
+  ["Captured 3 days ago", "See results here", "Capture again"],
   ["Reading posts…", "Stop", null],
   ["Sending to Scouty…", null, null],
-  ["Done", "Open in Scouty", "Close"],
-  ["Partly done", "Open in Scouty", "Capture again"],
+  ["Done", "See results here", "Open in Scouty"],
+  ["Partly done", "See results here", "Capture again"],
   ["Sign in to this site", "Try again", null],
   ["This site wants to check it's you", "OK", null],
   ["Can't read this profile", "OK", null],
@@ -43,6 +43,9 @@ const EXPECTED: [string, string | null, string | null][] = [
   ["This capture stopped", "OK", "Capture here"],
   ["Scouty isn't responding", "Try now", null],
   ["This capture timed out", "Capture", "OK"],
+  ["Synthetic Person", "Show next to the profile", "Open in Scouty"],
+  ["Checking this profile…", null, "Cancel"],
+  ["Avery Example", "Capture", "Not now"],
 ];
 const JARGON = /token|manifest|payload|section|upload|http|status code|selector|element|capture api|api\b|!/i;
 const ERRORS = new Set(["linkedinSignIn", "verification", "unavailable", "addressChanged", "offline", "connectionEnded", "limit", "outdated", "notAvailable", "suppressed", "failed", "busy", "takenOver", "notAnswering", "expired"]);
@@ -70,11 +73,11 @@ afterEach(() => {
 const audit = async (node: Element): Promise<string[]> =>
   (await axe.run(node, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
 
-describe("the 27 screens", () => {
+describe("the 30 screens", () => {
   it("there is one sample per screen, in the plan's order", () => {
     expect(SAMPLES.map((s) => s.kind)).toEqual(UI_KINDS);
-    expect(SAMPLES).toHaveLength(27);
-    expect(SAMPLES.map((s) => viewFor(s).n)).toEqual(Array.from({ length: 27 }, (_, i) => i + 1));
+    expect(SAMPLES).toHaveLength(30);
+    expect(SAMPLES.map((s) => viewFor(s).n)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
   });
 
   describe.each(["light", "dark"] as const)("%s theme", (theme) => {
@@ -228,7 +231,8 @@ describe("the 27 screens", () => {
   it("off a profile, only capture actions are disabled: other screens are unchanged", () => {
     for (const state of SAMPLES) {
       const view = viewFor({ ...state, onProfile: false });
-      const capture = [view.primary, view.secondary].some((a) => a && (a.id === "capture" || a.id === "captureAgain"));
+      // Insights v1 adds the quick check and links (Capture again on the insights screen) to what starts a read.
+      const capture = [view.primary, view.secondary, ...view.links].some((a) => a && (a.id === "capture" || a.id === "captureAgain" || a.id === "quickCheck"));
       if (!capture) expect(view).toEqual(viewFor(state));
       else expect(view.hint).toBe(HINT);
     }
@@ -388,7 +392,7 @@ describe("view model", () => {
 
   it("every message key that view.ts and the renderers name exists, and every message is used", () => {
     const messages = JSON.parse(readFileSync(path.join(process.cwd(), "_locales/en/messages.json"), "utf8")) as Record<string, { message: string }>;
-    const sources = ["src/ui/view.ts", "src/popup/PopupView.tsx", "src/popup/popup.tsx", "src/overlay/overlay.ts"].map((f) => readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
+    const sources = ["src/ui/view.ts", "src/popup/PopupView.tsx", "src/popup/popup.tsx", "src/popup/FeedbackForm.tsx", "src/overlay/overlay.ts"].map((f) => readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
     const named = new Set([...sources.matchAll(/"([a-z][A-Za-z0-9]+)"/g)].map((m) => m[1]!));
     for (const key of Object.keys(messages)) expect(named.has(key) || ["extName", "extNameFirefox", "extShortName", "extTitle", "extDescription"].includes(key), key).toBe(true);
     for (const call of sources.matchAll(/\bt\("([A-Za-z0-9]+)"/g)) expect(messages[call[1]!], call[1]).toBeDefined();
@@ -429,6 +433,19 @@ describe("in-page overlay", () => {
     expect(fresh.host.isConnected).toBe(true);
     fresh.remove();
   });
+  it("draws nothing again for the same state (the panel asks every few seconds); a changed state is drawn (2026-12-18)", () => {
+    const attach = vi.spyOn(Element.prototype, "attachShadow");
+    const overlay = mountOverlay(document, () => undefined);
+    const root = attach.mock.results[0]!.value as ShadowRoot;
+    overlay.update(OVERLAY_SAMPLES[0]!);
+    const first = root.querySelector(".card");
+    overlay.update(JSON.parse(JSON.stringify(OVERLAY_SAMPLES[0]!)) as UiState);
+    expect(root.querySelector(".card")).toBe(first);
+    overlay.update(OVERLAY_SAMPLES[1]!);
+    expect(root.querySelector(".card")).not.toBe(first);
+    overlay.remove();
+    attach.mockRestore();
+  });
   it("lives in a closed shadow root on one host element and adds no style to the host document", () => {
     const sheets = document.styleSheets.length;
     const styles = document.querySelectorAll("style, link[rel='stylesheet']").length;
@@ -456,7 +473,11 @@ describe("in-page overlay", () => {
     expect(css).toMatch(/:host \{\s*all: initial;/);
     expect(css).toContain("left: 16px");
     expect(css).toContain("bottom: 16px");
-    expect(css).toContain("width: 320px");
+    // The capture card is 380 px wide (2026-12-17). Since 2026-12-21 it looks as the app's popovers: a thin
+    // ring and a soft shadow, the main button in the app's --primary, no blue of its own.
+    expect(css).toContain("width: 380px");
+    expect(css).toMatch(/\.btn \{[^}]*background: var\(--primary\);[^}]*color: var\(--primary-foreground\);/);
+    expect(css).not.toMatch(/surface-ground|surface-header|watermark|blue-wash/);
     expect(css).not.toMatch(/@tailwind|@import|@apply|--tw-/);
     const source = readFileSync(path.join(process.cwd(), "src/overlay/overlay.ts"), "utf8");
     expect(source).not.toMatch(/from "react|\.tsx"/);
@@ -500,16 +521,16 @@ describe("in-page overlay", () => {
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Stop"]);
   });
 
-  it("when done: \"Done\", the counts line, Open in Scouty and Close, nothing else", () => {
+  it("when done: \"Done\", the counts line, See results here, Open in Scouty and Close, nothing else", () => {
     const onAction = vi.fn();
     const card = renderOverlay(viewFor(OVERLAY_SAMPLES[3]!), onAction);
     expect(card.querySelector(".title")!.textContent).toBe("Done");
     expect([...card.querySelectorAll(".message > .text")].map((p) => p.textContent)).toEqual(["Profile · 42 posts · 12 comments · 50 reactions"]);
     const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Open in Scouty", "Close"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["See results here", "Open in Scouty", "Close"]);
     expect(buttons[0]!.className).toBe("btn");
     for (const b of buttons) b.click();
-    expect(onAction.mock.calls.map((c) => c[0])).toEqual(["openAnalysis", "dismiss"]);
-    expect(card.textContent).toBe("ScoutyDoneProfile · 42 posts · 12 comments · 50 reactionsOpen in ScoutyClose");
+    expect(onAction.mock.calls.map((c) => c[0])).toEqual(["showResults", "openAnalysis", "dismiss"]);
+    expect(card.textContent).toBe("ScoutyDoneProfile · 42 posts · 12 comments · 50 reactionsSee results hereOpen in ScoutyClose");
   });
 });

@@ -84,8 +84,11 @@ describe("background message gate", () => {
 
   it("answers the popup's ui:getState, and tries a due capture again", async () => {
     expect(await handle({ type: "ui:getState", tabId: 5, settings: false }, POPUP)).toEqual({ kind: "ready", tabId: 5 });
-    expect(deps.popupState).toHaveBeenCalledWith(5, false);
+    expect(deps.popupState).toHaveBeenCalledWith(5, false, false);
     expect(deps.controller.retryIfDue).toHaveBeenCalledTimes(1);
+    // The popup's first look says so (its plan is then asked for again at once).
+    await handle({ type: "ui:getState", tabId: 5, settings: false, opening: true }, POPUP);
+    expect(deps.popupState).toHaveBeenLastCalledWith(5, false, true);
     // A content script may not ask for the popup's state.
     expect(await handle({ type: "ui:getState", tabId: 5, settings: false }, tabSender(CAPTURE_TAB))).toBeNull();
     // A popup action runs for the tab the popup names.
@@ -132,5 +135,75 @@ describe("background message gate", () => {
       expect(await createGate(restarted())({ type: "overlay:hello" }, tabSender(CAPTURE_TAB))).toBeNull();
       expect(after.acts).toEqual([]);
     });
+  });
+});
+
+describe("extension coach v1: the plan panel (docs/FEATURES-v0.2.md)", () => {
+  const PANEL_TAB = 21;
+  const idle = { phase: "idle", notice: null } as unknown as CaptureState;
+
+  it("the panel's tab may ask for its screen and press its own actions; another tab may not", async () => {
+    vi.mocked(deps.controller.current).mockResolvedValue(idle);
+    const withPanel = createGate({ ...deps, captureTab: async () => null, panelTab: async () => PANEL_TAB });
+    expect(await withPanel({ type: "overlay:hello" }, tabSender(PANEL_TAB))).toEqual({ kind: "reading" });
+    expect(await withPanel({ type: "overlay:hello" }, tabSender(PANEL_TAB + 1))).toBeNull();
+    await withPanel({ type: "ui:action", action: "hidePanel", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "startPlan", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "hidePanel", tabId: null }, tabSender(PANEL_TAB + 1));
+    // Settings, sign-out and the quick check stay popup-only, panel or not.
+    await withPanel({ type: "ui:action", action: "disconnect", tabId: null }, tabSender(PANEL_TAB));
+    await withPanel({ type: "ui:action", action: "quickCheck", tabId: null }, tabSender(PANEL_TAB));
+    expect(deps.acts).toEqual([["hidePanel", PANEL_TAB], ["startPlan", PANEL_TAB]]);
+    expect(OVERLAY_ACTIONS).toEqual(expect.arrayContaining(["showResults", "hidePanel", "startPlan"]));
+    expect(OVERLAY_ACTIONS).not.toContain("quickCheck");
+  });
+});
+
+describe("feedback form and Scouty's plan-changed notice (2026-12-19)", () => {
+  const scoutyTab = (url = "https://scouty.to/dashboard/analytics/linkedin?linkedin=toannhu", extra: Partial<Sender> = {}): Sender => ({ id: ID, url, tab: { id: 31 }, frameId: 0, ...extra });
+  const feedback: Message = { type: "feedback:send", kind: "problem", message: "It stopped.", screen: "insights", requestId: "11111111-2222-3333-4444-555555555555" };
+
+  it("sends a feedback message only for the extension's own pages (popup, feedback tab)", async () => {
+    deps.sendFeedback = vi.fn(async () => ({ ok: true, replyTo: "tester@example.invalid" }));
+    handle = createGate(deps);
+    expect(await handle(feedback, POPUP)).toEqual({ ok: true, replyTo: "tester@example.invalid" });
+    expect(deps.sendFeedback).toHaveBeenCalledWith({ kind: "problem", message: "It stopped.", screen: "insights", requestId: "11111111-2222-3333-4444-555555555555" });
+    // A LinkedIn page (the overlay) or a Scouty page may not send one.
+    expect(await handle(feedback, tabSender(CAPTURE_TAB))).toBeNull();
+    expect(await handle(feedback, scoutyTab())).toBeNull();
+    expect(await handle(feedback, { ...POPUP, id: "other-extension" })).toBeNull();
+    expect(deps.sendFeedback).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps and reads the form's unsent words only for the extension's own pages (2026-12-20)", async () => {
+    deps.feedbackDraft = vi.fn(async (_kind: string, text?: string) => (text === undefined ? "Unsent words" : null));
+    handle = createGate(deps);
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, POPUP)).toBe("Unsent words");
+    expect(await handle({ type: "feedback:draft", kind: "problem", text: "New words" }, POPUP)).toBeNull();
+    expect(deps.feedbackDraft).toHaveBeenLastCalledWith("problem", "New words");
+    // Not from a LinkedIn page or a Scouty page, not for another kind, not an over-long text.
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, tabSender(CAPTURE_TAB))).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "problem" }, scoutyTab())).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "other" as never }, POPUP)).toBeNull();
+    expect(await handle({ type: "feedback:draft", kind: "problem", text: "x".repeat(9_000) }, POPUP)).toBeNull();
+    expect(deps.feedbackDraft).toHaveBeenCalledTimes(2);
+  });
+
+  it("hears 'plan changed' only from the top frame of a Scouty app tab, with a profile key", async () => {
+    const changed = vi.fn(async () => undefined);
+    deps.appPlanChanged = changed;
+    handle = createGate(deps);
+    const notice: Message = { type: "app:planChanged", profileKey: "toannhu" };
+    expect(await handle(notice, scoutyTab())).toBeNull();
+    expect(changed).toHaveBeenCalledWith("toannhu");
+    // LinkedIn, another site, a frame, the popup, another extension: not heard.
+    for (const sender of [tabSender(CAPTURE_TAB), scoutyTab("https://evil.example/scouty.to"), scoutyTab("http://scouty.to/x"), scoutyTab(undefined, { frameId: 2 }),
+      POPUP, { ...scoutyTab(), id: "other-extension" }, { id: ID, url: "https://scouty.to/dashboard" }]) {
+      await handle(notice, sender);
+    }
+    // A key that is not a string, or far too long: not heard.
+    await handle({ type: "app:planChanged", profileKey: 42 as unknown as string }, scoutyTab());
+    await handle({ type: "app:planChanged", profileKey: "x".repeat(201) }, scoutyTab());
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });
