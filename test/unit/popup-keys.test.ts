@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { feedbackDrafts } from "../../src/background/feedback";
 import { messageDraft } from "../../src/popup/FeedbackForm";
-import { escapeCloses } from "../../src/popup/popup";
+import { escapeCloses, popupEscape } from "../../src/popup/popup";
 
 const key = (extra: Partial<KeyboardEvent> & { target?: unknown } = {}) =>
   ({ key: "Escape", isComposing: false, keyCode: 27, target: null, ...extra }) as Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "target">;
@@ -14,6 +14,21 @@ describe("Esc in the popup (2026-12-20)", () => {
     expect(escapeCloses(key({ target: { tagName: "TEXTAREA", value: "The plan did not update" } as unknown as EventTarget }))).toBe(false);
     expect(escapeCloses(key({ target: { tagName: "TEXTAREA", value: "" } as unknown as EventTarget }))).toBe(true);
     expect(escapeCloses(key({ key: "Enter" }))).toBe(false);
+  });
+});
+
+describe("Esc is cancelled when it must not close the popup (2026-12-21)", () => {
+  it("Chrome closes the popup on an Esc the page does not cancel: one in a field with words, or composing, is cancelled", () => {
+    const run = (extra: Partial<KeyboardEvent> & { target?: unknown }) => {
+      const event = { ...key(extra), preventDefault: vi.fn() } as unknown as KeyboardEvent;
+      const close = vi.fn();
+      popupEscape(event, close);
+      return { closed: close.mock.calls.length, cancelled: (event.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length };
+    };
+    expect(run({})).toEqual({ closed: 1, cancelled: 0 });
+    expect(run({ target: { tagName: "TEXTAREA", value: "Unsent words" } as unknown as EventTarget })).toEqual({ closed: 0, cancelled: 1 });
+    expect(run({ isComposing: true })).toEqual({ closed: 0, cancelled: 1 });
+    expect(run({ key: "a" })).toEqual({ closed: 0, cancelled: 0 });
   });
 });
 

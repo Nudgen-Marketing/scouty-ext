@@ -39,6 +39,16 @@ const draft = messageDraft((message) => ext.runtime.sendMessage(message satisfie
  * Esc closes the popup, but not while a character is being composed (Vietnamese, Japanese and other
  * input methods use Esc to cancel it) nor inside a field with words in it (2026-12-20).
  */
+/**
+ * The popup's Esc (2026-12-21, found on staging): Chrome closes an extension's popup on Esc by itself
+ * unless the page cancels the key, so an Esc that must not close it is cancelled, not only ignored.
+ */
+export function popupEscape(event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "target" | "preventDefault">, close: () => void): void {
+  if (event.key !== "Escape") return;
+  if (escapeCloses(event)) close();
+  else event.preventDefault();
+}
+
 export function escapeCloses(event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "target">): boolean {
   if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return false;
   const target = event.target as HTMLInputElement | HTMLTextAreaElement | null;
@@ -122,11 +132,10 @@ function Popup() {
   }, [tabId, settings, refresh]);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (escapeCloses(event)) window.close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    const onKey = (event: KeyboardEvent): void => popupEscape(event, () => window.close());
+    // Capture phase: seen before any control can stop it.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   const onAction = (action: UiAction, arg?: string): void | Promise<boolean> => {
