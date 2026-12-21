@@ -126,7 +126,7 @@ describe("every example gets its recorded outcome from the stub that implements 
     const w = wire();
     await auth.connect();
     const access = [...w.stub.state.access.keys()].at(-1)!;
-    const headers = { authorization: `Bearer ${access}`, "x-scouty-extension-version": "0.1.0", "x-scouty-protocol": "1" };
+    const headers = { authorization: `Bearer ${access}`, "x-scouty-extension-version": "0.2.0", "x-scouty-protocol": "1" };
     const created = send({ stub: w.stub, headers, id: "" }, "POST", "/api/linkedin/ext/captures", read("valid/create-request.json"), { "idempotency-key": "contract-key-1" });
     expect(created.status).toBe(201);
     const answer = JSON.parse(created.body!) as CreateCreated;
@@ -174,7 +174,7 @@ describe("the API client's requests against the stub", () => {
     ]);
     for (const q of r.stub.state.requests) {
       expect(q.headers["x-scouty-protocol"]).toBe("1");
-      expect(q.headers["x-scouty-extension-version"]).toBe("0.1.0");
+      expect(q.headers["x-scouty-extension-version"]).toBe("0.2.0");
       expect(q.headers["content-type"]).toBe("application/json");
       expect(q.headers.cookie).toBeUndefined();
     }
