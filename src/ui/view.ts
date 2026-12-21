@@ -3,7 +3,7 @@
 // Every string comes from messages.json through t(); a test fails on a sentence written here.
 // Copy rule (owner feedback 2026-11-24): one short title, at most one short sentence, one clear
 // primary action, no technical words.
-import { runInFlight, signalTime, type CoachView, type Fit } from "../insights-protocol";
+import { runInFlight, signalTime, type CaptureGap, type CoachView, type Fit } from "../insights-protocol";
 import type { UiAction } from "../messages";
 import type { Counts, SectionName } from "../protocol";
 import { t } from "./i18n";
@@ -218,12 +218,24 @@ function coachSections(coach: CoachView, updating = false): ViewSection[] {
 /**
  * Writing the plan again, offered at the top of the plan (2026-12-20): a must when something it was
  * written from changed, an offer when only a newer analysis would add the dated reasons to reach out.
+ * A plan written from a capture that stopped early says what was not read, with Capture again
+ * (2026-12-21), unless it is already out of date (writing it again comes first).
  */
 function planNotice(coach: CoachView): ViewSection["notice"] {
+  if (coach.gaps && coach.refresh !== "changed") return { text: partialText(coach.gaps), action: action("captureAgain", "actionCaptureAgain", "link") };
   if (!coach.refresh) return null;
   const text = t(coach.refresh === "changed" ? "planRefreshChanged" : "planRefreshNewVersion");
   return { text: coach.canStart ? text : `${text} ${t("noAllowance")}`, action: coach.canStart ? action("startPlan", "actionUpdatePlan", "link") : null };
 }
+
+/** "their posts, comments and reactions": the gaps a partial capture left, in English. */
+function partialText(gaps: CaptureGap[]): string {
+  const names = gaps.map((gap) => t(GAP_NAMES[gap]));
+  if (names.length === 0) return t("planPartialSome");
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} ${t("listAnd")} ${names.at(-1)!}`;
+  return t("planPartial", list);
+}
+const GAP_NAMES = { profile: "gapProfile", posts: "gapPosts", comments: "gapComments", reactions: "gapReactions" } as const satisfies Record<CaptureGap, string>;
 
 /** What the insights screen says and offers, by where the app is with the plan. */
 function coachDraft(state: Extract<UiState, { kind: "insights" }>): Draft {
@@ -247,7 +259,9 @@ function coachDraft(state: Extract<UiState, { kind: "insights" }>): Draft {
     };
   }
   const summary = coach.plan.summary || coach.summary;
-  return { ...base, body: summary ? [summary] : [], sections: coachSections(coach, state.updating === true), primary: open };
+  // The plan's notice carries Capture again when the capture stopped early: not twice.
+  const links = coach.gaps && coach.refresh !== "changed" && coach.plan.steps.length > 0 ? [] : base.links;
+  return { ...base, body: summary ? [summary] : [], sections: coachSections(coach, state.updating === true), primary: open, links };
 }
 
 type Draft = Partial<View> & { title: string };

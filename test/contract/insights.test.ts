@@ -264,6 +264,18 @@ describe("the plan (feature 1) and why now (feature 3)", () => {
     expect(refreshOf({ plan, refresh: "somethingNew" })).toBeNull();
     expect(refreshOf({ refresh: "changed" })).toBeNull();
   });
+  it("gaps (app 2026-12-21): the known ones in order for a plan, null when absent, not a list or without a plan", () => {
+    const plan = { id: "plan_1", summary: "", leadLanguage: "en", nextStepId: null, steps: [] };
+    const gapsOf = (extra: Record<string, unknown>) => {
+      const checked = validateCoach({ ...r0(), ...extra });
+      return checked.ok ? checked.value.gaps : "refused";
+    };
+    expect(gapsOf({ plan, gaps: ["reactions", "posts", "somethingNew", "posts"] })).toEqual(["posts", "reactions"]);
+    expect(gapsOf({ plan, gaps: [] })).toEqual([]);
+    expect(gapsOf({ plan })).toBeNull();
+    expect(gapsOf({ plan, gaps: "posts" })).toBeNull();
+    expect(gapsOf({ gaps: ["posts"] })).toBeNull();
+  });
 });
 
 function r0() {

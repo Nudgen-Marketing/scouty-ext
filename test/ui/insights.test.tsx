@@ -205,6 +205,36 @@ describe("writing the plan again (app 2026-12-20)", () => {
   });
 });
 
+describe("a plan from a capture that stopped early (app 2026-12-21)", () => {
+  const unmount = () => { act(() => root?.unmount()); container?.remove(); container = null; };
+  it("says what was not read at the top of the plan, with Capture again, in the popup and the panel; not twice", async () => {
+    const onAction = vi.fn();
+    const node = mount(state({ gaps: ["posts", "comments"] }), onAction);
+    const notice = node.querySelector("[data-section='plan'] [data-slot='plan-notice']")!;
+    expect(notice.textContent).toContain("Written from a capture that stopped early: Scouty couldn't read their posts and their comments. Capture again to fill the gaps.");
+    // Capture again sits in the notice, not also among the links under the person.
+    expect(node.querySelectorAll("[data-action='captureAgain']")).toHaveLength(1);
+    act(() => notice.querySelector<HTMLButtonElement>("[data-action='captureAgain']")!.click());
+    expect(onAction.mock.calls).toEqual([["captureAgain"]]);
+    expect(await audit(node)).toEqual([]);
+    unmount();
+    const panelAction = vi.fn();
+    const card = renderOverlay(viewFor(state({ gaps: ["posts", "comments", "reactions"] }, { panel: true })), panelAction);
+    const inPanel = card.querySelector("[data-section='plan'] [data-slot='plan-notice']")!;
+    expect(inPanel.textContent).toContain("their posts, their comments and their reactions");
+    inPanel.querySelector<HTMLButtonElement>("[data-action='captureAgain']")!.click();
+    expect(panelAction.mock.calls).toEqual([["captureAgain"]]);
+  });
+  it("names nothing when the app names nothing; an out-of-date plan asks to write it again instead", () => {
+    expect(mount(state({ gaps: [] }), vi.fn()).querySelector("[data-slot='plan-notice']")!.textContent).toContain("part of the profile wasn't read");
+    unmount();
+    const changed = mount(state({ gaps: ["posts"], refresh: "changed" }), vi.fn());
+    expect(changed.querySelector("[data-slot='plan-notice']")!.textContent).toContain("Something changed since this plan was written");
+    expect(changed.querySelector("[data-slot='plan-notice'] [data-action='startPlan']")).not.toBeNull();
+    expect(changed.querySelectorAll("[data-action='captureAgain']")).toHaveLength(1);
+  });
+});
+
 describe("the panel on the page", () => {
   it("draws the same groups on the right, with Copy; axe", async () => {
     const onAction = vi.fn();

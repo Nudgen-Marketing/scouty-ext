@@ -10,6 +10,9 @@ export const FIT_LEVELS = ["strong", "some", "weak", "unclear"] as const;
 export type FitLevel = (typeof FIT_LEVELS)[number];
 /** Feature 3: what makes now a good moment. Every signal carries the date it rests on. */
 export const TIMING_KINDS = ["new_role", "promotion", "recent_post", "recent_comment", "other"] as const;
+/** What a capture that stopped early did not read (app 2026-12-21, capture-gaps.ts). */
+export const CAPTURE_GAPS = ["profile", "posts", "comments", "reactions"] as const;
+export type CaptureGap = (typeof CAPTURE_GAPS)[number];
 export type TimingKind = (typeof TIMING_KINDS)[number];
 /** As the app's playbook (StepStage, StepKind) and plan (StepStatus). */
 export const STEP_STAGES = ["warm_up", "engage", "connect", "message", "follow_up", "reply"] as const;
@@ -52,6 +55,12 @@ export type CoachView = {
    * extension does not know, reads as null.
    */
   refresh: "changed" | "newVersion" | null;
+  /**
+   * The plan was written from a capture that stopped early (app 2026-12-21): what it did not read,
+   * possibly none named; null when it was not. Optional on the wire: an app without it reads as null,
+   * and a value this extension does not know is left out.
+   */
+  gaps: CaptureGap[] | null;
   appUrl: string;
 };
 
@@ -179,7 +188,9 @@ export function validateCoach(v: unknown, now: number = Date.now()): Checked<Coa
     value: {
       person, run, analyzedAt: v.analyzedAt as string | null, canStart: v.canStart, planWithheld: v.planWithheld,
       summary: v.summary as string | null, fit, timing: timing.slice(0, COACH_LIMITS.timing), plan,
-      refresh: plan && (v.refresh === "changed" || v.refresh === "newVersion") ? v.refresh : null, appUrl: v.appUrl,
+      refresh: plan && (v.refresh === "changed" || v.refresh === "newVersion") ? v.refresh : null,
+      gaps: plan && Array.isArray(v.gaps) ? CAPTURE_GAPS.filter((gap) => (v.gaps as unknown[]).includes(gap)) : null,
+      appUrl: v.appUrl,
     },
   };
 }

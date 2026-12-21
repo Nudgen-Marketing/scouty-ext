@@ -14,6 +14,7 @@ export const SAMPLE_COACH: CoachView = {
   canStart: true,
   planWithheld: false,
   refresh: null,
+  gaps: null,
   summary: "Leads a sales team of eight and writes often about outbound tools.",
   fit: { level: "strong", reason: "Leads sales at a software company, the buyers this offer is for.", matches: ["Leads a team of eight sales reps", "Writes about outbound tooling"] },
   timing: [

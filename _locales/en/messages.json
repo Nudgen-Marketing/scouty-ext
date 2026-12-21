@@ -660,5 +660,33 @@
   "quickTooManyMinutes": {
     "message": "Too many quick checks for now. Try again in $1 minutes, or capture the profile.",
     "description": "Ready screen footer: $1 is the minutes to wait (2 or more)."
+  },
+  "planPartial": {
+    "message": "Written from a capture that stopped early: Scouty couldn't read $1. Capture again to fill the gaps.",
+    "description": "Top of the plan: the capture the plan was written from stopped early. $1 is a list such as 'their posts and their comments'."
+  },
+  "planPartialSome": {
+    "message": "Written from a capture that stopped early: part of the profile wasn't read. Capture again to fill the gaps.",
+    "description": "Top of the plan: as planPartial, when the app names nothing missing."
+  },
+  "gapProfile": {
+    "message": "their profile",
+    "description": "One item of planPartial's list."
+  },
+  "gapPosts": {
+    "message": "their posts",
+    "description": "One item of planPartial's list."
+  },
+  "gapComments": {
+    "message": "their comments",
+    "description": "One item of planPartial's list."
+  },
+  "gapReactions": {
+    "message": "their reactions",
+    "description": "One item of planPartial's list."
+  },
+  "listAnd": {
+    "message": "and",
+    "description": "Joins the last two items of a list, as in 'their posts and their comments'."
   }
 }
