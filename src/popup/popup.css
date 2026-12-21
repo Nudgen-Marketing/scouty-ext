@@ -8,8 +8,18 @@
 @import "../ui/tokens.css";
 @source "./";
 
+/* The app's typeface (Geist, SIL OFL 1.1, fonts/Geist-OFL.txt), shipped with the extension: nothing is
+   loaded from the network. One variable file covers every weight. */
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -84,16 +94,13 @@
     width: auto;
   }
   /*
-   * The redesign's surfaces and hues, mixed from the app's tokens only (no colour of their own), so
-   * both themes follow: the header's soft blue, the grey ground the cards sit on, and one hue per kind
-   * of plan step (src/ui/step-style.ts). The same block is in overlay.css. Declared again on the
-   * popup's root ([data-view]) so a themed wrapper (the gallery, the tests) mixes its own tokens.
+   * One hue per kind of plan step (src/ui/step-style.ts), mixed from the app's tokens only (no colour
+   * of their own), so both themes follow. The ground, header and cards are the app's own tokens
+   * (2026-12-21). The same block is in overlay.css. Declared again on the popup's root ([data-view])
+   * so a themed wrapper (the gallery, the tests) mixes its own tokens.
    */
   :root,
   [data-view] {
-    --surface-header: color-mix(in oklab, var(--brand-500) 17%, var(--background));
-    --surface-header-line: color-mix(in oklab, var(--brand-500) 40%, var(--background));
-    --surface-ground: color-mix(in oklab, var(--foreground) 9%, var(--background));
     --hue-violet: color-mix(in oklab, var(--brand-600) 55%, var(--pill-problem-fg));
     --hue-green: var(--pill-good-fg);
     --hue-rose: var(--pill-problem-fg);
@@ -120,8 +127,4 @@
   .tile-teal { --tile-hue: var(--hue-teal); }
   .tile-blue { --tile-hue: var(--hue-blue); }
   .tile-orange { --tile-hue: var(--hue-orange); }
-  .wash-amber {
-    background: var(--pill-waiting-bg);
-    border-color: color-mix(in oklab, var(--hue-amber) 22%, var(--pill-waiting-bg));
-  }
 }

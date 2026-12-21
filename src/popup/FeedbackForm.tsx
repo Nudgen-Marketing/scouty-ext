@@ -122,22 +122,22 @@ export function FeedbackForm({ kind, send, onClose, copy, initial, draft }: Feed
   const heading = kind === "problem" ? t("problemTitle") : t("feedbackTitle");
   if (phase.name === "sent") {
     return (
-      <section data-slot="feedback" data-kind={kind} data-phase="sent" role="status" aria-live="polite" className="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-xs">
-        <h1 ref={title} tabIndex={-1} className="flex items-start gap-2 text-[16px] leading-snug font-semibold outline-none">
+      <section data-slot="feedback" data-kind={kind} data-phase="sent" role="status" aria-live="polite" className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <h1 ref={title} tabIndex={-1} className="flex items-start gap-2 text-base leading-snug font-semibold outline-none">
           <Icon name="check" className="mt-0.5 text-pill-good-fg" />
           <span>{t("feedbackSentTitle")}</span>
         </h1>
         <p className="text-[13px] break-words text-muted-foreground">{phase.replyTo ? t("feedbackSentTo", phase.replyTo) : t("feedbackSentBody")}</p>
-        <Button data-action="feedbackDone" className="min-h-10 w-full rounded-[10px]" onClick={onClose}>{t("feedbackDone")}</Button>
+        <Button size="lg" data-action="feedbackDone" className="w-full" onClick={onClose}>{t("feedbackDone")}</Button>
       </section>
     );
   }
 
   const count = characters(message);
   return (
-    <section data-slot="feedback" data-kind={kind} data-phase={phase.name} aria-label={heading} className="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-xs">
-      <h1 ref={title} tabIndex={-1} className="flex items-start gap-2 text-[16px] leading-snug font-semibold outline-none">
-        <Icon name={kind === "problem" ? "flag" : "messageSquare"} className="mt-0.5 text-primary-strong" />
+    <section data-slot="feedback" data-kind={kind} data-phase={phase.name} aria-label={heading} className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+      <h1 ref={title} tabIndex={-1} className="flex items-start gap-2 text-base leading-snug font-semibold outline-none">
+        <Icon name={kind === "problem" ? "flag" : "messageSquare"} className="mt-0.5 text-muted-foreground" />
         <span>{heading}</span>
       </h1>
       <p className="text-[13px] break-words text-muted-foreground">{kind === "problem" ? t("problemIntro") : t("feedbackIntro")}</p>
@@ -146,13 +146,13 @@ export function FeedbackForm({ kind, send, onClose, copy, initial, draft }: Feed
         <textarea id="feedback-message" data-slot="feedback-message" rows={6} maxLength={FEEDBACK_MAX_CHARS} value={message} disabled={sending}
           placeholder={kind === "problem" ? t("problemPlaceholder") : t("feedbackPlaceholder")}
           onChange={(event) => edit(event.target.value)} onKeyDown={onKeyDown}
-          className={cn("min-h-28 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-[14px] leading-relaxed text-foreground",
+          className={cn("min-h-28 w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm leading-relaxed text-foreground",
             "outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/45 disabled:opacity-70")} />
         <p data-slot="feedback-count" className="justify-self-end text-[12px] text-muted-foreground">{t("feedbackCount", count, FEEDBACK_MAX_CHARS)}</p>
       </div>
       <p className="text-[12px] break-words text-muted-foreground">{t("feedbackAbout")}</p>
       {phase.name === "failed" ? (
-        <div data-slot="feedback-error" role="alert" className="grid gap-2 rounded-lg border border-[var(--hue-amber)] wash-amber px-3 py-2.5">
+        <div data-slot="feedback-error" role="alert" className="grid gap-2 rounded-lg bg-pill-waiting-bg px-3 py-2.5 text-pill-waiting-fg ring-1 ring-pill-waiting-ring ring-inset">
           <p className="text-[13px] break-words">{failureText(phase.result)}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" data-action="copyAddress" onClick={() => void copy(FEEDBACK_EMAIL).then((ok) => setCopied(ok ? "address" : "addressFailed"))}>
@@ -165,11 +165,11 @@ export function FeedbackForm({ kind, send, onClose, copy, initial, draft }: Feed
         </div>
       ) : null}
       <div data-slot="actions" className="grid gap-2">
-        <Button data-action="feedbackSend" data-primary="true" disabled={!canSend} onClick={() => void submit()} className="min-h-11 rounded-[10px] text-[15px] font-semibold">
+        <Button size="lg" data-action="feedbackSend" data-primary="true" disabled={!canSend} onClick={() => void submit()}>
           {sending ? <Icon name="loader" className="animate-spin motion-reduce:animate-none" /> : <Icon name="send" />}
           <span>{sending ? t("feedbackSending") : phase.name === "failed" ? t("feedbackTryAgain") : t("feedbackSend")}</span>
         </Button>
-        <Button variant="outline" data-action="feedbackCancel" disabled={sending} onClick={onClose} className="min-h-10 rounded-[10px]">{t("feedbackCancel")}</Button>
+        <Button variant="outline" size="lg" data-action="feedbackCancel" disabled={sending} onClick={onClose}>{t("feedbackCancel")}</Button>
       </div>
     </section>
   );

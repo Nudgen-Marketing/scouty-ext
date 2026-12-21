@@ -264,7 +264,9 @@ describe("the redesign", () => {
     expect(node.querySelectorAll("[data-section='plan'] [data-slot='tile']")).toHaveLength(3);
     expect(node.querySelector("[data-done='true'] [data-slot='tile'] svg + span")).not.toBeNull();
     expect(node.querySelector("[data-slot='avatar']")!.textContent).toBe("SP");
-    expect(node.querySelector("[data-slot='watermark']")!.getAttribute("aria-hidden")).toBe("true");
+    // The app's look (2026-12-21): no pattern on the ground, the main action in the app's --primary.
+    expect(node.querySelector("[data-slot='watermark']")).toBeNull();
+    expect(node.querySelector("[data-primary='true']")!.className).toContain("bg-primary");
   });
 
   it("a plan is two columns, 800 px: the person with the headline and the fit tag, why now with its date, the fit, today's captures, the plan, the actions in a bar; axe", async () => {
@@ -362,9 +364,9 @@ describe("the redesign", () => {
     expect(mini.querySelector(".group-title")!.textContent).toBe("Plan");
     expect(mini.querySelector(".plan-count")!.textContent).toBe("1 of 3 done");
     expect(mini.querySelector("[data-section='plan']")!.getAttribute("aria-label")).toBe("Plan · 1 of 3 done");
-    // The popup's look: the logo, the pattern on the grey ground.
+    // The popup's look: the logo, the app's plain ground (no pattern since 2026-12-21).
     expect(mini.querySelector(".header svg.logo svg.mark")).not.toBeNull();
-    expect(mini.querySelector(":scope > svg.watermark")).not.toBeNull();
+    expect(mini.querySelector("svg.watermark")).toBeNull();
     document.body.append(mini);
     expect(await audit(mini)).toEqual([]);
     mini.remove();
@@ -383,9 +385,8 @@ describe("the redesign", () => {
     const fit = card.querySelector("[data-section='fit']")!;
     expect(fit.textContent).toContain(SAMPLE_COACH.fit!.reason);
     expect([...fit.querySelectorAll(".match")].map((m) => m.textContent)).toEqual(SAMPLE_COACH.fit!.matches);
-    // The popup's ground: the pattern of logos lies under the whole card (it does not scroll with the body).
-    expect(card.querySelector(":scope > svg.watermark")).not.toBeNull();
-    expect(card.querySelector(".body svg.watermark")).toBeNull();
+    // The app's plain ground: no pattern of logos (2026-12-21).
+    expect(card.querySelector("svg.watermark")).toBeNull();
     // The bar sits under the scrolling body, as the popup's.
     const bar = card.querySelector(":scope > .actions--bar")!;
     expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open in Scouty", "Close", "Capture again"]);
@@ -395,7 +396,7 @@ describe("the redesign", () => {
     card.remove();
     // A capture card has the same ground and logo; its actions stay under the message.
     const capture = renderOverlay(viewFor({ kind: "capturing", section: "posts", count: 3, cap: 50, loading: false, workspace: "W", steps: [], minutesLeft: 2 } as UiState), () => undefined);
-    expect(capture.querySelector(":scope > svg.watermark")).not.toBeNull();
+    expect(capture.querySelector("svg.watermark")).toBeNull();
     expect(capture.querySelector(".body .actions [data-action='stop']")).not.toBeNull();
     expect(capture.querySelector(".header")!.textContent).toBe("Scouty");
   });

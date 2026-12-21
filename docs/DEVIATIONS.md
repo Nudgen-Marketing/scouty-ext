@@ -765,3 +765,31 @@ coach route fails, and `npm run mock-api` stands in for the app locally.
   the popup opens on another profile (in any tab) or when its own tab is closed (`dropFinishedCapture`).
   E2E "a capture's result stays in its tab …". The e2e harness finds each profile's own tab when
   several LinkedIn tabs are open.
+
+### 35. The app's look (2026-12-21, owner feedback)
+
+The owner found the popup and panel unlike the app: a soft blue header, a grey ground with a pattern
+of Scouty logos, titles inside cards, the main button in Scouty blue, and a black block for "Quick
+check first" in the dark theme. Both now look as the app does. The light and dark themes still follow
+the system (the owner kept that). This replaces the look of the 2026-12-17 redesign; its layout (two
+columns for a plan, one icon and hue per kind of step, the bar at the bottom) stays.
+
+- **Ground and header.** The app's `--background`, with a header on the same ground and a line under
+  it. The pattern of logos is gone (`Watermark`, `watermarkSvg`), and so are `--surface-*` and the
+  blue wash.
+- **Buttons** are the app's (`src/components/ui/button.tsx`). The main one is `--primary`, dark in
+  the light theme and light in the dark theme. Others are the app's outline, ghost and link. They use
+  the app's heights: 44 px (`lg`) under a one-column screen, 36 px otherwise, 32 px small.
+- **Cards** have the app's thin ring and no shadow. A screen's title and its lines sit straight on the
+  ground, as an app page's heading. An error keeps a card with a red ring. "Captures left today"
+  and the footer are quiet lines under the actions.
+- **Pills** are the app's status pills: the fit, the steps done, a date, and "Next" (the app's
+  "active" tone). The avatar is the app's muted circle.
+- **Font.** The popup and the feedback page use Geist, the app's typeface. It is shipped in
+  `fonts/` (SIL OFL 1.1, `THIRD_PARTY.md`), allowed by `font-src 'self'`, and nothing is loaded from
+  the network. The in-page panel keeps the system font: a shadow root ignores `@font-face`, the
+  manifest exposes no file to pages, and the injected bundles carry no third-party content
+  (`test/static`).
+
+Tests: `test/ui/insights.test.tsx`, `test/ui/states.test.tsx`, `test/static`. Gallery: every frame
+in both themes.

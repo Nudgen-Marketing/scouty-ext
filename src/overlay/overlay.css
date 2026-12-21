@@ -2,18 +2,16 @@
  * The in-page overlay's own small static stylesheet. It is attached inside a closed shadow root
  * together with tokens.css, so LinkedIn's styles cannot reach in and these cannot leak out.
  * No colour value is written here: every colour is a token, or mixed from tokens.
- * Redesign 2026-12-17: the popup's look on every card (a soft blue header with the Scouty logo, the
- * grey ground with the Scouty pattern, white cards); the capture card is 380 px wide; the plan panel
- * stands as a column on the right edge, clear of the profile's main column, and can be made small.
+ * Looks as the app does (2026-12-21, docs/DEVIATIONS.md §35), as the popup: the app's plain ground and
+ * a header with a line under it, cards with the app's thin ring, the app's buttons and status pills.
+ * The capture card is 380 px wide; the plan panel stands as a column on the right edge, clear of the
+ * profile's main column, and can be made small.
  */
 :host {
   all: initial;
 }
 .card {
-  /* The redesign's surfaces and hues, mixed from the app's tokens (the same block is in popup.css). */
-  --surface-header: color-mix(in oklab, var(--brand-500) 17%, var(--background));
-  --surface-header-line: color-mix(in oklab, var(--brand-500) 40%, var(--background));
-  --surface-ground: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  /* One hue per kind of plan step, mixed from the app's tokens (the same block is in popup.css). */
   --hue-violet: color-mix(in oklab, var(--brand-600) 55%, var(--pill-problem-fg));
   --hue-green: var(--pill-good-fg);
   --hue-rose: var(--pill-problem-fg);
@@ -21,7 +19,6 @@
   --hue-teal: color-mix(in oklab, var(--brand-600) 45%, var(--pill-good-fg));
   --hue-blue: var(--brand-600);
   --hue-orange: color-mix(in oklab, var(--pill-waiting-fg) 55%, var(--pill-problem-fg));
-  --blue-wash: color-mix(in oklab, var(--brand-500) 12%, var(--card));
   position: fixed;
   left: 16px;
   bottom: 16px;
@@ -33,34 +30,21 @@
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  /* A blue edge and a deep shadow set the card apart from LinkedIn's own grey page; pointing at it
-     makes the edge stronger. */
-  border: 1.5px solid color-mix(in oklab, var(--brand-500) 45%, var(--border));
-  border-radius: 14px;
-  background: var(--surface-ground);
+  /* As the app's popovers and dialogs: a thin ring and a soft shadow, enough to stand apart from
+     LinkedIn's page. */
+  border: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+  border-radius: 12px;
+  background: var(--background);
   color: var(--foreground);
+  /* The system font: the app's Geist would have to be shipped inside the page's script (a shadow root
+     ignores @font-face, and the manifest exposes no file to pages), and the injected bundles carry no
+     third-party content (test/static). */
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   box-shadow:
-    0 0 0 4px color-mix(in oklab, var(--brand-500) 10%, transparent),
-    0 18px 40px -8px color-mix(in oklab, var(--foreground) 32%, transparent),
-    0 4px 12px -2px color-mix(in oklab, var(--foreground) 18%, transparent);
-}
-.card:hover,
-.card:focus-within {
-  border-color: var(--brand-500);
-  box-shadow:
-    0 0 0 4px color-mix(in oklab, var(--brand-500) 26%, transparent),
-    0 22px 48px -8px color-mix(in oklab, var(--foreground) 38%, transparent),
-    0 6px 16px -2px color-mix(in oklab, var(--foreground) 22%, transparent);
-}
-/* Above the card's pattern: the header and the bar keep their own colour, the body shows the ground. */
-.card > .header,
-.card > .body,
-.card > .actions--bar {
-  position: relative;
-  z-index: 1;
+    0 16px 36px -8px color-mix(in oklab, var(--foreground) 24%, transparent),
+    0 4px 10px -2px color-mix(in oklab, var(--foreground) 12%, transparent);
 }
 .card * {
   box-sizing: border-box;
@@ -72,8 +56,8 @@
   gap: 4px;
   min-height: 54px;
   padding: 8px 10px 8px 16px;
-  border-bottom: 1px solid var(--surface-header-line);
-  background: var(--surface-header);
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
   color: var(--foreground);
 }
 /* The popup's logo: the mark and the wordmark, in the text colour. */
@@ -81,7 +65,7 @@
   flex: none;
   display: block;
   width: auto;
-  height: 28px;
+  height: 24px;
 }
 .sr-only {
   position: absolute;
@@ -101,21 +85,22 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(var(--radius) * 0.8);
   background: transparent;
-  color: var(--primary-strong);
+  color: var(--muted-foreground);
   cursor: pointer;
 }
 .icon-btn:hover {
-  background: color-mix(in oklab, var(--brand-500) 22%, var(--background));
+  background: color-mix(in oklab, var(--muted) 60%, transparent);
+  color: var(--foreground);
 }
 .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 .body {
@@ -129,25 +114,17 @@
   gap: 14px;
   padding: 16px 18px 20px;
 }
-/* The popup's pattern of small Scouty logos on the grey ground, under the whole card (it does not scroll). */
-.card > .watermark {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  color: var(--foreground);
-  opacity: 0.14;
-  pointer-events: none;
-}
+/* The title and its lines straight on the ground, as an app page's heading; an error keeps a card. */
 .message {
   display: grid;
   gap: 6px;
+  padding: 2px 2px;
+}
+.message--alert {
   padding: 14px 16px;
-  border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 6%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--destructive) 30%, transparent);
 }
 .who {
   display: flex;
@@ -175,27 +152,43 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.fit-tag {
+/* The app's status pill (src/components/ui/status-pill.tsx): the fit, the steps done, a date, "Next". */
+.fit-tag,
+.plan-count,
+.date-tag,
+.badge {
   flex: none;
-  padding: 1px 8px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  vertical-align: middle;
 }
-.fit-tag--good { background: var(--pill-good-bg); color: var(--pill-good-fg); }
-.fit-tag--waiting { background: var(--pill-waiting-bg); color: var(--pill-waiting-fg); }
-.fit-tag--problem { background: var(--pill-problem-bg); color: var(--pill-problem-fg); }
+.fit-tag--good,
+.plan-count { background: var(--pill-good-bg); color: var(--pill-good-fg); box-shadow: inset 0 0 0 1px var(--pill-good-ring); }
+.fit-tag--waiting,
+.date-tag { background: var(--pill-waiting-bg); color: var(--pill-waiting-fg); box-shadow: inset 0 0 0 1px var(--pill-waiting-ring); }
+.fit-tag--problem { background: var(--pill-problem-bg); color: var(--pill-problem-fg); box-shadow: inset 0 0 0 1px var(--pill-problem-ring); }
+.badge { background: var(--pill-active-bg); color: var(--pill-active-fg); box-shadow: inset 0 0 0 1px var(--pill-active-ring); }
+.date-tag,
+.badge {
+  margin-left: 8px;
+}
 .avatar {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
-  background: var(--brand-700);
-  color: var(--brand-50);
-  box-shadow: 0 0 0 3px var(--brand-100);
-  font-weight: 600;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
 }
 .title {
   margin: 0;
@@ -203,9 +196,6 @@
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
-}
-.card[data-view="insights"] .title {
-  font-size: 17px;
 }
 .text,
 .lines {
@@ -229,7 +219,7 @@
 .bar {
   height: 100%;
   border-radius: 999px;
-  background: var(--brand-600);
+  background: var(--primary);
 }
 .shimmer {
   position: absolute;
@@ -238,7 +228,7 @@
   left: 0;
   width: 33%;
   border-radius: 999px;
-  background: var(--brand-600);
+  background: var(--primary);
 }
 .progress-row {
   display: flex;
@@ -257,8 +247,8 @@
 }
 .actions .btn {
   width: 100%;
-  min-height: 42px;
-  border-radius: 10px;
+  min-height: 44px;
+  font-size: 16px;
 }
 .actions .btn--link {
   width: auto;
@@ -274,11 +264,12 @@
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border);
-  background: var(--card);
+  background: var(--background);
 }
 .actions--bar .btn {
   width: auto;
-  min-height: 40px;
+  min-height: 36px;
+  font-size: 14px;
 }
 .actions--bar .btn:first-child {
   flex: 1 1 auto;
@@ -287,33 +278,36 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 38px;
+  gap: 8px;
+  min-height: 36px;
   padding: 6px 16px;
   border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--brand-600);
-  color: var(--brand-50);
+  background: var(--primary);
+  color: var(--primary-foreground);
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   text-align: center;
   cursor: pointer;
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
 }
 .btn:hover {
-  background: var(--brand-700);
+  background: var(--primary-hover);
 }
+/* The app's outline button, on a clear ground with the input's edge (as the popup's). */
 .btn--outline {
-  border-color: var(--border);
-  background: var(--card);
+  border-color: var(--input);
+  background: transparent;
   color: var(--foreground);
-  font-weight: 500;
 }
 .btn--outline:hover {
-  background: var(--muted);
+  border-color: color-mix(in oklab, var(--foreground) 20%, transparent);
+  background: color-mix(in oklab, var(--muted) 60%, var(--background));
 }
 /* Disabled reads as inactive but stays legible (WCAG AA text contrast in both themes). */
 .btn:disabled,
 .btn:disabled:hover {
+  box-shadow: none;
   border-color: var(--border);
   background: var(--muted);
   color: var(--muted-foreground);
@@ -325,9 +319,6 @@
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .card {
-    transition: border-color 160ms ease, box-shadow 160ms ease;
-  }
   .btn,
   .icon-btn {
     transition: background-color 150ms, border-color 150ms, color 150ms;
@@ -378,17 +369,10 @@
   display: grid;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 6%, transparent);
-}
-.group[data-section="timing"] {
-  border-color: color-mix(in oklab, var(--hue-amber) 22%, var(--pill-waiting-bg));
-  background: var(--pill-waiting-bg);
-}
-.group[data-section="timing"] .group-title {
-  color: var(--hue-amber);
+  /* The app's card: a thin ring, no shadow. */
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 .group[data-section="plan"] {
   gap: 0;
@@ -407,40 +391,15 @@
 }
 .group-title {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted-foreground);
 }
 .group[data-section="plan"] .group-title {
   flex: none;
   font-size: 14px;
-  letter-spacing: 0;
-  text-transform: none;
+  font-weight: 600;
   color: var(--foreground);
-}
-/* The steps done, as the popup's tag beside "Plan". */
-.plan-count {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--pill-good-bg);
-  color: var(--pill-good-fg);
-  font-size: 12px;
-  font-weight: 600;
-}
-/* A timing line's date, as the popup's tag. */
-.date-tag {
-  margin-left: 8px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--pill-waiting-ring);
-  color: var(--pill-waiting-fg);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  vertical-align: middle;
 }
 .matches {
   margin: 0;
@@ -499,7 +458,7 @@
   border-top: 0;
 }
 .item--next {
-  background: var(--blue-wash);
+  background: color-mix(in oklab, var(--muted) 50%, var(--card));
 }
 .item-words {
   display: grid;
@@ -510,7 +469,7 @@
 .item-text {
   margin: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .item-text--done {
@@ -546,14 +505,14 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   color: var(--tile-hue);
   background: color-mix(in oklab, var(--tile-hue) 13%, var(--card));
 }
 .tile--next {
-  box-shadow: 0 0 0 2px var(--brand-300);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--foreground) 20%, transparent);
 }
 .tile-violet { --tile-hue: var(--hue-violet); }
 .tile-green { --tile-hue: var(--hue-green); }
@@ -578,27 +537,19 @@
   border: 2px solid var(--card);
   border-radius: 999px;
   background: var(--pill-good-fg);
-  color: var(--brand-50);
+  color: var(--card);
 }
 .tile-check {
   width: 10px;
   height: 10px;
   stroke-width: 3.5;
 }
-.badge {
-  margin-left: 8px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--brand-600);
-  color: var(--brand-50);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: middle;
-}
+/* The app's small button (32 px). */
 .btn--small {
-  min-height: 30px;
-  padding: 2px 10px;
-  font-size: 12px;
+  min-height: 32px;
+  padding: 2px 12px;
+  border-radius: calc(var(--radius) * 0.8);
+  font-size: 13px;
   flex: none;
 }
 .plan-notice {
@@ -620,9 +571,9 @@
 .quote {
   margin: 6px 0 0;
   padding: 8px 12px;
-  border-left: 2px solid var(--brand-300);
+  border-left: 2px solid var(--border);
   border-radius: 6px;
-  background: var(--card);
+  background: color-mix(in oklab, var(--muted) 50%, var(--card));
   color: var(--foreground);
   font-size: 13px;
   white-space: pre-wrap;
@@ -634,13 +585,6 @@
 }
 .btn--copy {
   align-self: flex-start;
-  border-color: var(--brand-300);
-  background: var(--blue-wash);
-  color: var(--primary-strong);
-  font-weight: 600;
-}
-.btn--copy:hover {
-  background: color-mix(in oklab, var(--brand-500) 22%, var(--card));
 }
 .btn--copy .icon {
   width: 14px;

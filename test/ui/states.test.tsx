@@ -473,10 +473,11 @@ describe("in-page overlay", () => {
     expect(css).toMatch(/:host \{\s*all: initial;/);
     expect(css).toContain("left: 16px");
     expect(css).toContain("bottom: 16px");
-    // Redesign 2026-12-17: the capture card is 380 px wide (it was 320), with a blue edge that grows on hover
-    // so it stands out from LinkedIn's grey page.
+    // The capture card is 380 px wide (2026-12-17). Since 2026-12-21 it looks as the app's popovers: a thin
+    // ring and a soft shadow, the main button in the app's --primary, no blue of its own.
     expect(css).toContain("width: 380px");
-    expect(css).toMatch(/\.card:hover,\s*\.card:focus-within \{\s*border-color: var\(--brand-500\);/);
+    expect(css).toMatch(/\.btn \{[^}]*background: var\(--primary\);[^}]*color: var\(--primary-foreground\);/);
+    expect(css).not.toMatch(/surface-ground|surface-header|watermark|blue-wash/);
     expect(css).not.toMatch(/@tailwind|@import|@apply|--tw-/);
     const source = readFileSync(path.join(process.cwd(), "src/overlay/overlay.ts"), "utf8");
     expect(source).not.toMatch(/from "react|\.tsx"/);

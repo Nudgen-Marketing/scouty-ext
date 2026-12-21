@@ -10,7 +10,7 @@ const read = (file: string): string => readFileSync(path.join(root, file), "utf8
 const manifest = (target: string): Record<string, unknown> => JSON.parse(read(`dist/${target}/manifest.json`)) as Record<string, unknown>;
 const version = (JSON.parse(read("package.json")) as { version: string }).version;
 
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://scouty.to; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://scouty.to; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SHARED = {
   manifest_version: 3,
   default_locale: "en",

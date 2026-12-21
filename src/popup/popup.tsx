@@ -10,7 +10,7 @@ import { copyToClipboard } from "../ui/clipboard";
 import { t } from "../ui/i18n";
 import type { UiState } from "../ui/state";
 import { viewFor } from "../ui/view";
-import { Logo, Skeleton, Watermark } from "./components";
+import { Logo, Skeleton } from "./components";
 import { DevPanel } from "./DevPanel";
 import { FeedbackForm, messageDraft } from "./FeedbackForm";
 import { COLUMN_ROOM, PopupView } from "./PopupView";
@@ -66,9 +66,8 @@ const hasPlan = (state: UiState | null): boolean =>
  */
 function FeedbackPage({ kind, screen }: { kind: FeedbackKind; screen: string | null }) {
   return (
-    <div data-view="feedbackPage" className="relative isolate min-h-screen w-full bg-[var(--surface-ground)] text-foreground">
-      <Watermark />
-      <header className="flex min-h-14 items-center border-b border-[var(--surface-header-line)] bg-[var(--surface-header)] px-4"><Logo className="h-7" /></header>
+    <div data-view="feedbackPage" className="min-h-screen w-full bg-background text-foreground">
+      <header className="flex min-h-14 items-center border-b border-border bg-background px-4"><Logo className="h-6" /></header>
       <main className="mx-auto grid w-full max-w-[560px] gap-3 px-4 py-6">
         <FeedbackForm kind={kind} send={sendFeedback(kind, screen)} onClose={() => window.close()} copy={copyText} draft={draft} />
       </main>

@@ -74,16 +74,6 @@ function iconSvg(name: IconName, cls = "icon"): SVGElement {
   return svgEl("svg", { class: cls, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" }, ...shapes);
 }
 
-/** The grey ground's pattern: the Scouty logo, small and repeated (the popup's Watermark). */
-function watermarkSvg(): SVGElement {
-  const logo = (x: number, y: number): SVGElement => svgEl("g", { transform: `translate(${x} ${y}) rotate(-12) scale(0.496)` },
-    svgEl("g", { transform: "translate(2 7)" }, ...BRAND_MARK_PATHS.map((d) => svgEl("path", { d }))),
-    ...BRAND_WORD_PATHS.map((d) => svgEl("path", { d })));
-  return svgEl("svg", { class: "watermark", fill: "currentColor", "aria-hidden": "true", focusable: "false" },
-    svgEl("defs", {}, svgEl("pattern", { id: "scouty-pattern", width: "240", height: "150", patternUnits: "userSpaceOnUse" }, logo(14, 40), logo(134, 115))),
-    svgEl("rect", { width: "100%", height: "100%", fill: "url(#scouty-pattern)" }));
-}
-
 /** A coach line's icon on a pale wash of its hue; a done step gets a check at the corner. */
 function tile(look: LineLook, done: boolean, next: boolean): HTMLElement {
   const box = el("span", { class: `tile tile-${look.hue}${next ? " tile--next" : ""}`, "aria-hidden": "true" });
@@ -198,7 +188,7 @@ function renderMini(view: View, onAction: OnAction, look: PanelLook): HTMLElemen
     body.append(el("div", { class: "message", role: "status", "aria-live": "polite" },
       el("p", { class: "title" }, view.title), ...view.body.map((line) => el("p", { class: "text" }, line))));
   }
-  return el("div", { class: "card card--mini", "data-view": view.kind }, watermarkSvg(), header, body);
+  return el("div", { class: "card card--mini", "data-view": view.kind }, header, body);
 }
 
 export function renderOverlay(view: View, onAction: OnAction, look?: PanelLook): HTMLElement {
@@ -214,7 +204,7 @@ export function renderOverlay(view: View, onAction: OnAction, look?: PanelLook):
         el("div", { class: "who-name" }, title, fitTag && el("span", { class: `fit-tag fit-tag--${fitTag.tone}` }, fitTag.label)),
         headline && el("p", { class: "headline", title: headline }, headline)))
     : title;
-  const message = el("div", { class: "message", role: view.tone === "alert" ? "alert" : "status", "aria-live": view.tone === "alert" ? "assertive" : "polite" },
+  const message = el("div", { class: view.tone === "alert" ? "message message--alert" : "message", role: view.tone === "alert" ? "alert" : "status", "aria-live": view.tone === "alert" ? "assertive" : "polite" },
     who,
     view.bullets.length > 0 && el("ul", { class: "lines" }, ...view.bullets.map((line) => el("li", {}, line))),
     // The summary, unless it only repeats the headline shown just above it.
@@ -255,9 +245,7 @@ export function renderOverlay(view: View, onAction: OnAction, look?: PanelLook):
   // The plan panel keeps its actions in a bar at the bottom, as the popup's plan screen; a capture card
   // shows them under its message, as the popup's one-column screens.
   const actions = buttons.length > 0 && el("div", { class: panel ? "actions actions--bar" : "actions" }, ...buttons);
-  // The pattern lies under the whole card, as the popup's: it stays put while the body scrolls.
   return el("div", { class: "card", "data-view": view.kind },
-    watermarkSvg(),
     header,
     el("div", { class: "body" },
       message,

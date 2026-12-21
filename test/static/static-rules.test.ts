@@ -109,7 +109,7 @@ describe.each(TARGETS)("built bundles: dist/%s", (target) => {
   });
 
   it("exists", () => {
-    for (const file of [...OWN_BUNDLES, "popup.js", "popup.css", "popup.html", "manifest.json", "_locales/en/messages.json", "icons/16.png", "icons/48.png", "icons/128.png", "THIRD_PARTY.md"]) {
+    for (const file of [...OWN_BUNDLES, "popup.js", "popup.css", "popup.html", "manifest.json", "_locales/en/messages.json", "icons/16.png", "icons/48.png", "icons/128.png", "fonts/Geist-Variable.woff2", "fonts/Geist-OFL.txt", "THIRD_PARTY.md"]) {
       expect(existsSync(path.join(root, "dist", target, file)), file).toBe(true);
     }
   });

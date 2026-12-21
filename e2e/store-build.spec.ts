@@ -54,8 +54,11 @@ for (const target of ["chrome", "edge"] as const) {
       await expect(popup).toHaveTitle("Scouty B2B Prospector");
       // The compiled Tailwind stylesheet applied: the primary button is the Scouty blue.
       // Sign in is the primary button.
-      // Redesign 2026-12-17: the main action in the Scouty blue (--brand-600); a screen without a plan is one column, 560 px wide.
-      expect(await popup.getByRole("button", { name: "Sign in", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(37, 88, 222)");
+      // The app's look (2026-12-21): the main action in the app's --primary (#18181b in the light theme),
+      // the text in Geist, shipped with the extension and allowed by font-src 'self' (a CSP block would be
+      // a problem above). A screen without a plan is one column, 560 px wide.
+      expect(await popup.getByRole("button", { name: "Sign in", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(24, 24, 27)");
+      expect(await popup.evaluate(async () => (await document.fonts.load("14px Geist")).map((face) => face.status))).toEqual(["loaded"]);
       expect(await popup.evaluate(() => document.body.getBoundingClientRect().width)).toBe(560);
       expect(problems).toEqual([]);
     } finally {
