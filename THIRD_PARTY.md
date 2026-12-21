@@ -53,7 +53,7 @@ THIS SOFTWARE.
 ## Design tokens
 
 `src/ui/tokens.json` holds colour and radius values copied from the Scouty app. They are Scouty's
-own. No font file is included in this repository.
+own. The one font file is Geist, below.
 
 ## Scouty brand
 

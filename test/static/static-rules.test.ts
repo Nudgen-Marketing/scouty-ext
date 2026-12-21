@@ -238,10 +238,13 @@ describe("repository rules", () => {
     for (const ignored of ["dist/", "release/", ".env.local", "*.pem", "*.zip", "node_modules/"]) expect(read(".gitignore")).toContain(ignored);
   });
 
-  it("every synthetic fixture is labelled; no font file; the Scouty brand only as its path-data copy and the toolbar icons", () => {
+  it("every synthetic fixture is labelled; one font file, the app's Geist; the Scouty brand only as its path-data copy and the toolbar icons", () => {
     for (const file of walk("fixtures/synthetic").filter((f) => f.endsWith(".html"))) expect(read(file).startsWith("<!-- SYNTHETIC: not captured from LinkedIn; structure is a best guess"), file).toBe(true);
     const all = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
-    expect(all.filter((f) => /\.(woff2?|ttf|otf|eot)$/i.test(f))).toEqual([]);
+    // Owner decision 2026-12-21 (docs/DEVIATIONS.md §35): the app's typeface for the popup's pages, with its
+    // licence. No other font file.
+    expect(all.filter((f) => /\.(woff2?|ttf|otf|eot)$/i.test(f))).toEqual(["fonts/Geist-Variable.woff2"]);
+    expect(all).toContain("fonts/Geist-OFL.txt");
     // Owner decision 2026-11-24: the logo may be published here, as src/ui/brand.ts (copied from the
     // app by tools/brand.mjs) and the rendered toolbar icons. No other brand or image file.
     expect(all.filter((f) => /brand|logo|scouty-mark/i.test(f))).toEqual(["src/ui/brand.ts", "tools/brand.d.mts", "tools/brand.mjs"]);

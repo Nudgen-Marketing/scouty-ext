@@ -163,7 +163,7 @@ one API client, least-privilege manifests, nothing reduced submitted as complete
     (mark and outlined wordmark, `currentColor`, `role="img"`, named "Scouty") in place of the tile
     and the separate "Scouty" text; the overlay shows the mark (decorative) beside "Scouty"; the
     toolbar icons are the app's `src/app/icon.svg` rendered at 16, 32, 48 and 128 px by
-    `npm run icons`. The static test still forbids font files and any other brand or image file.
+    `npm run icons`. The static test still forbids font files (except Geist since §35) and any other brand or image file.
 19. **Minimal, plain UI; the development click log leaves the UI (owner feedback 2026-11-24).**
     After the first real run the owner found the overlay and popup too wordy and too technical
     (the finished overlay listed 54 "… more (expandText: …)" lines under "Development build:
@@ -789,7 +789,8 @@ columns for a plan, one icon and hue per kind of step, the bar at the bottom) st
   `fonts/` (SIL OFL 1.1, `THIRD_PARTY.md`), allowed by `font-src 'self'`, and nothing is loaded from
   the network. The in-page panel keeps the system font: a shadow root ignores `@font-face`, the
   manifest exposes no file to pages, and the injected bundles carry no third-party content
-  (`test/static`).
+  (`test/static`). The repository had no font file until then (a static rule since 2026-11-23); the
+  owner chose to keep Geist (2026-12-21), so the rule now allows that one file and requires its licence.
 
 Tests: `test/ui/insights.test.tsx`, `test/ui/states.test.tsx`, `test/static`. Gallery: every frame
 in both themes.
