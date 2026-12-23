@@ -47,8 +47,9 @@ export async function releaseArchive(version, kind) {
   return { name, data: await readFile(path.join(root, "release", name)) };
 }
 
+/** A secret pasted into GitHub often ends with a space or a line break; no value read here may hold one. */
 export function requiredEnv(name) {
-  const value = process.env[name];
+  const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is not set. RELEASE.md, "Store connections", says where it comes from.`);
   return value;
 }
