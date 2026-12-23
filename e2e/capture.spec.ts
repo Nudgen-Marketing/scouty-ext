@@ -173,6 +173,28 @@ test("a section over the cap stops at the cap", async ({ rig }) => {
   expectOnlyExpandClicks(await rig.clicks(page));
 });
 
+test("a page where the window scrolls is read to the cap too", async ({ rig }) => {
+  const { page, popup } = await startCapture(rig, "window-scroll-person");
+  await expect(heading(popup)).toHaveText("Done");
+  const posts = [...rig.stub.state.captures.values()][0]!.sections.get("posts")!.payload;
+  expect(posts.blocks).toHaveLength(5);
+  expectOnlyExpandClicks(await rig.clicks(page));
+});
+
+test("long posts clipped by CSS are read whole, not marked cut and not pressed", async ({ rig }) => {
+  const { page, popup } = await startCapture(rig, "clipped-posts-person");
+  await expect(heading(popup)).toHaveText("Done");
+  const posts = [...rig.stub.state.captures.values()][0]!.sections.get("posts")!.payload;
+  expect(posts.blocks).toHaveLength(5);
+  const lazy = posts.blocks!.filter((block) => block.text.includes("Synthetic lazy post"));
+  expect(lazy).toHaveLength(2);
+  for (const block of lazy) {
+    expect(block.text).toMatch(/END-OF-LAZY-\d+\.$/);
+    expect(block.truncated).toBe(false);
+  }
+  expect((await rig.clicks(page)).filter((click) => click.path.endsWith("/recent-activity/all/"))).toHaveLength(1); // the fixture's own long post, whose rest is not on the page until pressed
+});
+
 test("the user presses Stop: the section being read is sent as partial, later ones are skipped", async ({ rig }) => {
   rig.stub.state.caps = { posts: 100, comments: 5, reactions: 5 };
   const { page, popup } = await startCapture(rig, "slow-person");

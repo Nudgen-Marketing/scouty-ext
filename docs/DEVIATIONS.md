@@ -794,3 +794,23 @@ columns for a plan, one icon and hue per kind of step, the bar at the bottom) st
 
 Tests: `test/ui/insights.test.tsx`, `test/ui/states.test.tsx`, `test/static`. Gallery: every frame
 in both themes.
+
+### 36. The reader scrolls the main column (2026-12-23, first run of the store build)
+
+Seen on live LinkedIn with 0.2.0: `document` does not scroll there, `main#workspace` does
+(`overflow-y: scroll`), so the reader's `window.scrollBy` did nothing. Each page was read only as far
+as LinkedIn draws it at first: profile sections it loads on scroll (Education, Skills and others) and
+later activity items were missed, and "… more" controls further down were never reached, so 45 of 58
+items were marked cut.
+
+- **Scrolling.** `scrollStep` scrolls the main column, or its nearest ancestor that scrolls, by 0.8
+  of its height; the window only when neither does. It is still the reader's one `scrollBy` call.
+- **Clipped text.** LinkedIn puts a long post's whole text on the page and clips the box with CSS;
+  the text was the same before and after "… more" for all 38 boxes checked on the activity pages.
+  A box whose content is higher than itself (`domIsClipped`) is therefore read as whole: its control
+  is not pressed and the item is not marked `truncated`. Every other "… more" is handled as before.
+- **The mock page** scrolled the window, which hid this. It now scrolls `main#workspace`; the slug
+  `window-scroll-person` keeps the old layout and `clipped-posts-person` serves clipped posts.
+
+Tests: `test/unit/interactions.test.ts`, `test/unit/blocks.test.ts`, `test/unit/visible-text.test.ts`
+("domIsClipped"), and the e2e runs on those slugs.

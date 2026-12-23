@@ -106,7 +106,7 @@ describe("popup state", () => {
     const r = await rig();
     grant();
     await giveConsent();
-    expect(await popupUi(ctx(r), { ...on, settings: true })).toEqual({ kind: "settings", name: "Synthetic Tester", email: "tester@example.invalid", workspace: "Synthetic Workspace", version: "0.2.0" });
+    expect(await popupUi(ctx(r), { ...on, settings: true })).toEqual({ kind: "settings", name: "Synthetic Tester", email: "tester@example.invalid", workspace: "Synthetic Workspace", version: "0.2.1" });
     await r.controller.start({ tabId: TAB, url: PROFILE_URL, recapture: false });
     await r.controller.settledWork();
     expect(await popupUi(ctx(r), on)).toMatchObject({ kind: "capturing", section: "profile", cap: 0 });

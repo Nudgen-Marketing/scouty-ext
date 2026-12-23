@@ -12,7 +12,7 @@ import { clampHeadTail } from "./clamp";
 import type { Interactions } from "./interactions";
 import { closestAny, queryAll, queryFirst, selectors } from "./selectors";
 import { postUrnFromLinks, urnTime } from "./urn";
-import { tidy, visibleText, type IsVisible, type Reach } from "./visible-text";
+import { tidy, visibleText, type IsClipped, type IsVisible, type Reach } from "./visible-text";
 
 export type ReadContext = {
   doc: Document;
@@ -21,6 +21,8 @@ export type ReadContext = {
   now: number;
   /** Where a control is against the viewport; without it every control counts as near (tests without layout). */
   reach?: Reach;
+  /** Whether a text box is only clipped by CSS, its whole text on the page; without it none is taken to be. */
+  isClipped?: IsClipped;
 };
 
 export const textSkip = (): string[] => [...selectors.actionBar, ...selectors.actionControlSkip];
@@ -42,10 +44,17 @@ export function isLoading(doc: Document): boolean {
   return queryFirst(doc, selectors.activity.loader) !== null;
 }
 
-function expandControls(root: Element): Element[] {
+/**
+ * The "… more" controls inside root that stand for text not on the page. One whose box is only clipped
+ * by CSS is left out: its text is read whole, so it is neither pressed nor a sign of a cut.
+ */
+function expandControls(root: Element, ctx: ReadContext): Element[] {
   const found: Element[] = [];
   for (const selector of selectors.expandText) for (const el of Array.from(root.querySelectorAll(selector))) if (!found.includes(el)) found.push(el);
-  return found;
+  return found.filter((el) => {
+    const box = closestAny(el, selectors.textContainer);
+    return !(box && ctx.isClipped?.(box));
+  });
 }
 
 /** One expand try: whether a control was pressed, and how many are still to press in reach or further down. */
@@ -62,7 +71,7 @@ export function expandWithin(containers: readonly Element[], ctx: ReadContext): 
   const where = ctx.reach ?? ((): "near" => "near");
   const open: { control: Element; at: "near" | "ahead" | "behind" }[] = [];
   for (const container of containers) {
-    for (const control of expandControls(container)) {
+    for (const control of expandControls(container, ctx)) {
       if (ctx.isVisible(control) && ctx.interactions.canExpand(control)) open.push({ control, at: where(control) });
     }
   }
@@ -74,7 +83,7 @@ export function expandWithin(containers: readonly Element[], ctx: ReadContext): 
 
 /** An expand control that was never pressed means the text is still cut short. */
 export function stillTruncated(container: Element, ctx: ReadContext): boolean {
-  return expandControls(container).some((control) => ctx.isVisible(control) && !ctx.interactions.wasClicked(control));
+  return expandControls(container, ctx).some((control) => ctx.isVisible(control) && !ctx.interactions.wasClicked(control));
 }
 
 /** Outermost text boxes inside a root, in document order. */
@@ -136,7 +145,7 @@ function readItem(item: Element, ctx: ReadContext): ItemRead | null {
   // The exact time comes only from an activity URN; the date label stays in the text.
   const time = urn ? urnTime(urn, ctx.now) : null;
   const frameParts: Part[] = [...(hint ? [{ role: "hint", text: hint, cut: false }] : []), ...(date ? [{ role: "date", text: date, cut: false }] : [])];
-  const loose = expandControls(item).some((control) => ctx.isVisible(control) && !ctx.interactions.wasClicked(control) && !boxes.some((box) => box.el.contains(control)));
+  const loose = expandControls(item, ctx).some((control) => ctx.isVisible(control) && !ctx.interactions.wasClicked(control) && !boxes.some((box) => box.el.contains(control)));
   return { parts: [...frameParts, ...body], loose, urn, urnTime: time };
 }
 

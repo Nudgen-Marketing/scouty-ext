@@ -12,7 +12,7 @@ import { runScrollLoop } from "./pacing";
 import { detectPageState, pageStateFromPath, stopReasonFor, type PageState } from "./page-state";
 import { expandProfile, profileProgress, readProfile, topCard } from "./profile";
 import { SELECTORS_VERSION, selectors } from "./selectors";
-import { domIsVisible, domReach, type IsVisible, type Reach } from "./visible-text";
+import { domIsClipped, domIsVisible, domReach, type IsClipped, type IsVisible, type Reach } from "./visible-text";
 
 export type ReaderEnv = {
   doc: Document;
@@ -23,6 +23,8 @@ export type ReaderEnv = {
   onProgress: (count: number, step: number) => Promise<"continue" | "stop">;
   /** Where a control is against the viewport (domReach in the browser). Without it every control is near. */
   reach?: Reach;
+  /** Whether a text box is only clipped by CSS (domIsClipped in the browser). Without it none is. */
+  isClipped?: IsClipped;
   /** True once the extension was reloaded or updated under this reader: it stops at once and sends nothing. */
   cutOff?: () => boolean;
 };
@@ -40,7 +42,7 @@ export async function readSection(args: ReaderArgs, env: ReaderEnv): Promise<Rea
   const address = doc.defaultView?.location ?? doc.location;
   const interactions = createInteractions(doc, { clicksEnabled: uiLanguageSupported(doc), recordClicks: DEBUG_CLICKS, ...(env.reach ? { reach: env.reach } : {}) });
   const clickLog = interactions.clickLog;
-  const ctx: ReadContext = { doc, isVisible: env.isVisible, interactions, now: env.now(), ...(env.reach ? { reach: env.reach } : {}) };
+  const ctx: ReadContext = { doc, isVisible: env.isVisible, interactions, now: env.now(), ...(env.reach ? { reach: env.reach } : {}), ...(env.isClipped ? { isClipped: env.isClipped } : {}) };
 
   // LinkedIn's sign-in, authwall or checkpoint address: stop before anything else.
   const byPath = pageStateFromPath(address?.pathname ?? "");
@@ -191,6 +193,7 @@ async function main(): Promise<void> {
       doc: document,
       isVisible: domIsVisible,
       reach: domReach,
+      isClipped: domIsClipped,
       cutOff: isCut,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       random: Math.random,
