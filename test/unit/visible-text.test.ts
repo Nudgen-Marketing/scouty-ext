@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { domReach, tidy, visibleText } from "../../src/reader/visible-text";
+import { domIsClipped, domReach, tidy, visibleText } from "../../src/reader/visible-text";
 
 const dom = (html: string): Element => new JSDOM(`<main>${html}</main>`).window.document.querySelector("main")!;
 const opts = { isVisible: (el: Element) => !el.hasAttribute("data-test-invisible"), skip: [".skipme"], duplicates: [".visually-hidden"] };
@@ -30,6 +30,21 @@ describe("visibleText", () => {
 
   it("tidy drops empty lines", () => {
     expect(tidy("a\n\n\n\nb  \n   c\n\n")).toBe("a\nb\nc");
+  });
+});
+
+describe("domIsClipped", () => {
+  it("is true only when at least a line of the box's content is hidden below its edge", () => {
+    const el = new JSDOM("<span>x</span>").window.document.querySelector("span")!;
+    const at = (clientHeight: number, scrollHeight: number): boolean => {
+      Object.defineProperty(el, "clientHeight", { value: clientHeight, configurable: true });
+      Object.defineProperty(el, "scrollHeight", { value: scrollHeight, configurable: true });
+      return domIsClipped(el);
+    };
+    expect(at(60, 320)).toBe(true);
+    expect(at(60, 60)).toBe(false);
+    expect(at(60, 63)).toBe(false); // rounding or a tall glyph, not a hidden line
+    expect(at(0, 320)).toBe(false); // an inline box has no height of its own: nothing is proven
   });
 });
 

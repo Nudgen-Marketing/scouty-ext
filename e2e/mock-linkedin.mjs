@@ -44,17 +44,25 @@ export const SLUGS = {
   "checkpoint-redirect-person": { sectionRedirect: { "details/experience/": "/checkpoint/challenge/AgHsyntheticChallenge/" } },
   // More posts than the cap, loaded as the page scrolls.
   "many-posts-person": { body: { "recent-activity/all/": 'data-lazy-total="14" data-lazy-step="3"' } },
+  // The same list on a page where the window scrolls (LinkedIn's older layout).
+  "window-scroll-person": { windowScrolls: true, body: { "recent-activity/all/": 'data-lazy-total="14" data-lazy-step="3"' } },
+  // Long posts as LinkedIn serves them: the whole text is on the page, clipped to three lines by CSS.
+  "clipped-posts-person": { body: { "recent-activity/all/": 'data-lazy-total="14" data-lazy-step="3" data-lazy-clipped="1"' } },
   // A long list, slow enough for the user to press Stop.
   "slow-person": { body: { "recent-activity/all/": 'data-lazy-total="60" data-lazy-step="1"' } },
   // No activity at all.
   "no-activity-person": { pages: { "recent-activity/all/": "sdui-activity-empty", "recent-activity/comments/": "sdui-activity-empty", "recent-activity/reactions/": "sdui-activity-empty" } },
 };
 
-function page(html, slug, bodyAttributes, screen) {
+// As on LinkedIn (seen live 2026-12-23): the document never scrolls, main#workspace does. Tall enough
+// to scroll, as a real profile is.
+const MAIN_SCROLLS = "html,body{height:100%;margin:0;overflow:hidden}main#workspace{display:block;height:100vh;overflow-y:scroll}main#workspace::after{content:'';display:block;height:30000px}";
+const WINDOW_SCROLLS = "body{min-height:30000px}";
+
+function page(html, slug, bodyAttributes, screen, windowScrolls = false) {
   return (screen ? html.replace(/data-sdui-screen="[^"]*"/, `data-sdui-screen="${screen}"`) : html)
     .split("synthetic-person-one").join(slug)
-    // Tall enough to scroll, as a real profile is.
-    .replace("</head>", "<style>body{min-height:30000px;font-family:sans-serif}[hidden]{display:none}</style></head>")
+    .replace("</head>", `<style>body{font-family:sans-serif}[hidden]{display:none}${windowScrolls ? WINDOW_SCROLLS : MAIN_SCROLLS}</style></head>`)
     .replace("<body>", `<body${bodyAttributes ? ` ${bodyAttributes}` : ""}>`);
 }
 
@@ -81,7 +89,7 @@ export function createMockLinkedin() {
       if (config.sectionRedirect?.[rest]) return send(302, "text/plain", "", { Location: config.sectionRedirect[rest] });
       if (config.redirect) return send(302, "text/plain", "", { Location: `/in/${config.redirect}/${rest}` });
       const name = config.all ?? config.pages?.[rest] ?? SECTIONS[rest];
-      return send(200, "text/html; charset=utf-8", page(await fixture(name), slug, config.body?.[rest] ?? "", config.pages?.[rest] ? SCREENS[rest] : null));
+      return send(200, "text/html; charset=utf-8", page(await fixture(name), slug, config.body?.[rest] ?? "", config.pages?.[rest] ? SCREENS[rest] : null, config.windowScrolls === true));
     } catch (error) {
       return send(500, "text/plain", String(error));
     }

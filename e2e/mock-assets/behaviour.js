@@ -38,6 +38,18 @@
     var box = document.createElement("span");
     box.setAttribute("data-testid", "expandable-text-box");
     box.textContent = "Synthetic lazy post number " + n + ".";
+    if (body.hasAttribute("data-lazy-clipped")) {
+      // The whole text is there; CSS shows three lines of it and the control lifts the clip.
+      box.textContent += " More invented words to fill the lines.".repeat(30) + " END-OF-LAZY-" + n + ".";
+      box.setAttribute("style", "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;position:relative;width:500px");
+      var more = document.createElement("button");
+      more.setAttribute("type", "button");
+      more.setAttribute("aria-hidden", "true");
+      more.setAttribute("data-testid", "expandable-text-button");
+      more.setAttribute("style", "position:absolute;right:0;bottom:0");
+      more.textContent = "… more";
+      box.appendChild(more);
+    }
     var link = document.createElement("a");
     link.setAttribute("href", "/feed/update/urn:li:activity:71303168000000" + String(10000 + n) + "/");
     link.textContent = "View post";
@@ -62,7 +74,8 @@
       pending = false;
     }, 300);
   }
-  window.addEventListener("scroll", function () {
+  // Capture phase: a scroll of main#workspace does not bubble to the window.
+  document.addEventListener("scroll", function () {
     scrolls += 1;
     if (checkpointAfter && scrolls === checkpointAfter) {
       var captcha = document.createElement("div");
@@ -71,5 +84,5 @@
       document.body.appendChild(captcha);
     }
     loadSome();
-  });
+  }, true);
 })();

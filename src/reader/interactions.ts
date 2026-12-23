@@ -89,9 +89,22 @@ export function mayClick(el: Element, kind: ClickKind): boolean {
   return true;
 }
 
+/**
+ * What scrolls the main column: on LinkedIn the column itself (main#workspace; the document does not
+ * scroll at all, so scrolling the window did nothing there), else its nearest scrolling ancestor.
+ * Null when nothing around the column scrolls: then the window does.
+ */
+function scrollerOf(doc: Document, view: Window): Element | null {
+  for (let el = queryFirst(doc, selectors.mainColumn); el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+    const { overflowY } = view.getComputedStyle(el);
+    if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight) return el;
+  }
+  return null;
+}
+
 export type Interactions = {
   readonly clicksEnabled: boolean;
-  /** Scrolls the window by 0.8 of the viewport. */
+  /** Scrolls what the page scrolls (the main column, or the window) by 0.8 of its height. */
   scrollStep(): void;
   /** Clicks an inline "… more" control if the allow-list permits. Each control is clicked at most once. */
   expandText(el: Element): boolean;
@@ -130,7 +143,9 @@ export function createInteractions(doc: Document, options: { clicksEnabled: bool
     clickLog,
     scrollStep() {
       const view = doc.defaultView;
-      if (view) view.scrollBy(0, Math.round(view.innerHeight * 0.8));
+      if (!view) return;
+      const scroller = scrollerOf(doc, view);
+      (scroller ?? view).scrollBy(0, Math.round((scroller?.clientHeight ?? view.innerHeight) * 0.8));
     },
     expandText(el) {
       if (!options.clicksEnabled || clicked.has(el) || !mayClick(el, "expandText")) return false;

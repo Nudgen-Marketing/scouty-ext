@@ -53,8 +53,9 @@ if (existsSync(path.join(root, ".git")) && !process.argv.includes("--allow-dirty
 
 execFileSync(process.execPath, [path.join(root, "build.mjs"), "--quiet"], { cwd: root, stdio: "inherit" });
 const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-await rm(path.join(root, "release"), { recursive: true, force: true });
+// Only this version's own archives are replaced: release/ also holds files kept by hand (store kit, videos).
 await mkdir(path.join(root, "release"), { recursive: true });
+for (const kind of ["chrome", "edge", "firefox", "source"]) await rm(path.join(root, "release", `scouty-ext-${version}-${kind}.zip`), { force: true });
 const written = [];
 for (const target of ["chrome", "edge", "firefox"]) {
   const dir = path.join(root, "dist", target);

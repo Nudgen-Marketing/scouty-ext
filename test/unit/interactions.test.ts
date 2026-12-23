@@ -158,7 +158,44 @@ describe("interactions: the allow-list", () => {
     expect(page.clicks).toHaveLength(0);
   });
 
-  it("scrolls the window only, by 0.8 of the viewport", () => {
+  /** jsdom has no layout: give an element a height, a content height and its own scrollBy. */
+  const layout = (el: Element, style: string, clientHeight: number, scrollHeight: number): unknown[][] => {
+    const calls: unknown[][] = [];
+    el.setAttribute("style", style);
+    Object.defineProperty(el, "clientHeight", { value: clientHeight, configurable: true });
+    Object.defineProperty(el, "scrollHeight", { value: scrollHeight, configurable: true });
+    el.scrollBy = ((...args: unknown[]) => { calls.push(args); }) as typeof el.scrollBy;
+    return calls;
+  };
+
+  it("scrolls the main column when it is what scrolls, as on LinkedIn, by 0.8 of its height", () => {
+    const page = load("sdui-activity-posts", PATHS.posts);
+    const calls = layout(page.doc.querySelector("main#workspace")!, "overflow-y: scroll", 700, 12000);
+    createInteractions(page.doc, { clicksEnabled: true, recordClicks: false }).scrollStep();
+    expect(calls).toEqual([[0, 560]]);
+    expect(page.scrolls()).toBe(0);
+  });
+
+  it("scrolls the column's nearest scrolling ancestor", () => {
+    const page = load("sdui-activity-posts", PATHS.posts);
+    const main = page.doc.querySelector("main#workspace")!;
+    const inner = layout(main, "", 12000, 12000);
+    const outer = layout(main.parentElement!, "overflow-y: auto", 500, 12000);
+    createInteractions(page.doc, { clicksEnabled: true, recordClicks: false }).scrollStep();
+    expect(outer).toEqual([[0, 400]]);
+    expect(inner).toEqual([]);
+    expect(page.scrolls()).toBe(0);
+  });
+
+  it.each([["clips without scrolling", "overflow-y: hidden", 12000], ["has nothing to scroll", "overflow-y: auto", 700]])("scrolls the window when the main column %s", (_, style, height) => {
+    const page = load("sdui-activity-posts", PATHS.posts);
+    const calls = layout(page.doc.querySelector("main#workspace")!, style, 700, height);
+    createInteractions(page.doc, { clicksEnabled: true, recordClicks: false }).scrollStep();
+    expect(calls).toEqual([]);
+    expect(page.scrolls()).toBe(1);
+  });
+
+  it("scrolls the window by 0.8 of the viewport on a page without a scrolling column", () => {
     const page = load("sdui-activity-posts", PATHS.posts);
     const calls: unknown[][] = [];
     page.dom.window.scrollBy = ((...args: unknown[]) => { calls.push(args); }) as typeof page.dom.window.scrollBy;

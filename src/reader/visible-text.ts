@@ -32,6 +32,19 @@ export const domIsVisible: IsVisible = (el) => {
   return el.getClientRects().length > 0;
 };
 
+/** Whether CSS hides lines of a text box that are on the page all the same. */
+export type IsClipped = (box: Element) => boolean;
+
+/** Less than this below the box's edge is rounding or a tall glyph, not a hidden line. */
+const CLIPPED_PX = 10;
+
+/**
+ * LinkedIn puts the whole text of a long post on the page and clips the box to two or three lines;
+ * "… more" only lifts the clip (checked live 2026-12-23: 38 of 38 texts were the same after the
+ * press). Content higher than its box is that case. Used in the browser; jsdom has no layout.
+ */
+export const domIsClipped: IsClipped = (box) => box.clientHeight > 0 && box.scrollHeight - box.clientHeight >= CLIPPED_PX;
+
 /** Where an element is against the viewport: "near" (in it, or within one viewport height above or below), "ahead" (further down) or "behind" (further up). */
 export type Reach = (el: Element) => "near" | "ahead" | "behind";
 

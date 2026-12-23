@@ -43,6 +43,30 @@ describe("expandWithin: one press at a time, near the viewport only", () => {
   });
 });
 
+describe("a text box clipped by CSS (its whole text is on the page)", () => {
+  const clipped = `<div role="listitem"><div><span data-testid="expandable-text-box" data-clipped>Whole invented text.<button type="button" aria-hidden="true" data-testid="expandable-text-button">… more</button></span></div></div>`;
+  const open = (isClipped?: (box: Element) => boolean) => {
+    const page = load("sdui-activity-posts", PATHS.posts);
+    page.doc.querySelector("[role='list']")!.innerHTML = clipped;
+    const ctx = { ...context(page.doc), ...(isClipped ? { isClipped } : {}) };
+    return { page, ctx, step: () => expandWithin(findBlocks(page.doc).flatMap((b) => textContainersOf(b)), ctx) };
+  };
+
+  it("is read whole: no press, nothing pending, not truncated", () => {
+    const { page, ctx, step } = open((box) => box.hasAttribute("data-clipped"));
+    expect(step()).toEqual({ clicked: false, pending: 0 });
+    expect(page.clicks).toHaveLength(0);
+    expect(readBlocks(ctx)).toMatchObject([{ text: "Whole invented text.", truncated: false }]);
+  });
+
+  it("without that proof the control still means the text is cut, and it is pressed", () => {
+    const { ctx, step } = open(() => false);
+    expect(readBlocks(ctx)).toMatchObject([{ truncated: true }]);
+    expect(step()).toEqual({ clicked: true, pending: 0 });
+    expect(readBlocks(ctx)).toMatchObject([{ truncated: false }]);
+  });
+});
+
 describe("blocks (SDUI activity pages)", () => {
   it("a block is a listitem of the LazyColumn list inside main#workspace", () => {
     const page = load("sdui-activity-posts", PATHS.posts);
