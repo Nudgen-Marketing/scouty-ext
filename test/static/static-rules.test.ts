@@ -238,6 +238,20 @@ describe("repository rules", () => {
     for (const ignored of ["dist/", "release/", ".env.local", "*.pem", "*.zip", "node_modules/"]) expect(read(".gitignore")).toContain(ignored);
   });
 
+  it("a store credential is read only by a job behind an environment, which installs no package and sends only for a tag", () => {
+    const workflows = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", ".github/workflows"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+    const jobs = workflows.flatMap((file) => read(file).split(/^jobs:\n/m)[1]!.split(/^(?= {2}[\w-]+:\n)/m).filter(Boolean).map((text) => ({ job: `${file} ${text.trim().split(":")[0]}`, text })));
+    // PRIVATE_DENY_PATTERNS (ci.yml) is a list of words to refuse, not a credential.
+    const holders = jobs.filter(({ text }) => /secrets\.(?!PRIVATE_DENY_PATTERNS)|id-token: write/.test(text));
+    expect(holders.map((h) => h.job)).toEqual([".github/workflows/release.yml chrome", ".github/workflows/release.yml firefox"]);
+    for (const { job, text } of holders) {
+      expect(text, job).toMatch(/^ {4}environment:\n {6}name: (chrome-web-store|firefox-add-ons)$/m);
+      expect(text, job).not.toMatch(/npm (ci|install)|npx /);
+      expect(text, job).toMatch(/node tools\/publish-\w+\.mjs \$\{\{ github\.ref_type != 'tag' && '--dry-run' \|\| '' \}\}/);
+      for (const [, action, ref] of text.matchAll(/uses: ([\w-]+\/[\w-]+)@(\S+)/g)) if (!action!.startsWith("actions/")) expect(ref, `${job}: ${action}`).toMatch(/^[0-9a-f]{40}$/);
+    }
+  });
+
   it("every synthetic fixture is labelled; one font file, the app's Geist; the Scouty brand only as its path-data copy and the toolbar icons", () => {
     for (const file of walk("fixtures/synthetic").filter((f) => f.endsWith(".html"))) expect(read(file).startsWith("<!-- SYNTHETIC: not captured from LinkedIn; structure is a best guess"), file).toBe(true);
     const all = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
