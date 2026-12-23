@@ -100,6 +100,7 @@ jobs:
           access_token_lifetime: 900s
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
           create_credentials_file: false
+          export_environment_variables: false # the logs of this public repository need not name the project
       - run: node tools/publish-chrome.mjs ${{ github.ref_type != 'tag' && '--dry-run' || '' }}
         env:
           CHROME_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}

@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The two store publishers against in-memory stand-ins for the stores' APIs: nothing leaves the machine.
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishChrome } from "../../tools/publish-chrome.mjs";
 import { amoToken, publishFirefox } from "../../tools/publish-firefox.mjs";
-import { compareVersions } from "../../tools/publish-lib.mjs";
+import { compareVersions, requiredEnv } from "../../tools/publish-lib.mjs";
 
 type Call = { method: string; url: string; body: unknown; auth: string };
 type Reply = { status?: number; json: unknown };
@@ -33,6 +33,17 @@ describe("compareVersions", () => {
     expect(compareVersions("0.2.10", "0.2.9")).toBeGreaterThan(0);
     expect(compareVersions("0.2.1", "0.2.1")).toBe(0);
     expect(compareVersions("0.2", "0.2.1")).toBeLessThan(0);
+  });
+});
+
+describe("requiredEnv", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("drops the space or line break that a pasted secret ends with, and refuses an empty one", () => {
+    vi.stubEnv("AMO_JWT_SECRET", " s3cret \n");
+    expect(requiredEnv("AMO_JWT_SECRET")).toBe("s3cret");
+    vi.stubEnv("AMO_JWT_SECRET", " \n");
+    expect(() => requiredEnv("AMO_JWT_SECRET")).toThrow(/AMO_JWT_SECRET is not set/);
   });
 });
 
