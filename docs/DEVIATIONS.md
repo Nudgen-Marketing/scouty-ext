@@ -814,3 +814,17 @@ items were marked cut.
 
 Tests: `test/unit/interactions.test.ts`, `test/unit/blocks.test.ts`, `test/unit/visible-text.test.ts`
 ("domIsClipped"), and the e2e runs on those slugs.
+
+### 37. The release workflow sends updates to the stores (2026-12-23, owner decision)
+
+The plan kept store uploads manual, with no store credential in CI. The owner asked for updates to be
+sent automatically, with a confirmation first.
+
+- **What changed.** After a `v*` tag, `release.yml` sends the Chrome and Firefox packages through the
+  stores' APIs (`tools/publish-chrome.mjs`, `tools/publish-firefox.mjs`). First submissions, Edge and
+  store texts stay manual.
+- **What still guards it.** Nothing is sent until a reviewer approves the run. A credential exists only
+  inside its store's GitHub environment, Google's side uses no key, and the jobs that hold credentials
+  install no package. `test/static` checks the last three in the workflow file.
+
+Tests: `test/unit/publish.test.ts`, `test/static/static-rules.test.ts`.
